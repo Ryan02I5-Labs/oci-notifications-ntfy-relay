@@ -606,6 +606,16 @@ class FormatMessageTests(unittest.TestCase):
         self.assertNotIn("{{", message)
         self.assertEqual(message.splitlines()[0], "Trigger: HostDriftCount > 0 for a node | 2026-12-02T03:55:00Z.")
 
+    def test_body_of_only_unresolved_variables_falls_back_to_alarm_summary(self):
+        payload = self._raw_alarm("RESET", "OK")
+        payload["body"] = "{{metricValues}}"
+        payload["alarmMetaData"][0]["alarmSummary"] = "Host drift at 2026-12-02T03:55:00Z | {{metricValues}}"
+
+        _, _, message, _, _, _ = func._format_message(json.dumps(payload))
+
+        self.assertEqual(message.splitlines()[0], "Host drift at 2026-12-02T03:55:00Z")
+        self.assertNotIn("alarmMetaData", message)
+
     def test_drop_unresolved_variables_keeps_other_text(self):
         drop = func._drop_unresolved_variables
         self.assertEqual(drop("Host drift at 10:00 | {{metricValues}}"), "Host drift at 10:00")

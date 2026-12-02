@@ -777,12 +777,17 @@ def _format_message(raw_text: str) -> NotificationMessage:
     # with the alarm URL and summary.
     alarm_metadata = _first_dict(payload.get("alarmMetaData"))
     plain_body = payload.get("body") if isinstance(payload.get("body"), str) and not body else ""
-    summary = _drop_unresolved_variables(_pick(
-        body.get("body"),
-        body.get("summary"),
-        body.get("message"),
-        plain_body,
-        alarm_metadata.get("alarmSummary"),
+    # Clean each candidate before picking, so a body made only of unresolved
+    # variables falls through to the next one instead of to the raw payload.
+    summary = _pick(*(
+        _drop_unresolved_variables(value) if isinstance(value, str) else value
+        for value in (
+            body.get("body"),
+            body.get("summary"),
+            body.get("message"),
+            plain_body,
+            alarm_metadata.get("alarmSummary"),
+        )
     ))
     click = _pick(alarm_metadata.get("alarmUrl"))
     normalized_state = lifecycle.upper() if lifecycle else "EVENT"
