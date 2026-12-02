@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import platform
+import re
 import time
 from datetime import datetime, timezone, tzinfo
 from typing import Any, Optional
@@ -64,6 +65,22 @@ ALARM_RESET_TYPE = "RESET"
 # container, and Oracle asks function owners to log it to confirm the function
 # runs on both ("Specifying the Compute Architecture on Which to Run Functions").
 RUNTIME_ARCHITECTURE = platform.machine()
+# OCI Notifications delivers each message at least once, so a function
+# subscription can be invoked twice for one alarm or event. Oracle asks the
+# consumer to de-duplicate on "a combination of dedupekey and
+# timestampEpochMillis" for alarms and on "eventID" for events
+# (https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationbestpractices.htm).
+# The relay turns that identity into an ntfy sequence ID and skips a delivery
+# whose sequence ID is already in the topic's message cache. The window covers
+# Notifications' default two-hour retry duration
+# (https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm);
+# ntfy keeps messages for 12 h by default (https://docs.ntfy.sh/config/).
+DEDUPE_WINDOW = "3h"
+SEQUENCE_ID_PREFIX = "oci-"
+# OCI Monitoring leaves a dynamic variable such as {{metricValues}} as literal
+# text when it has no value, for example in an OK or RESET message
+# (https://docs.oracle.com/en-us/iaas/Content/Monitoring/Tasks/update-alarm-dynamic-variables.htm).
+UNRESOLVED_VARIABLE = re.compile(r"\{\{[^{}\n]*\}\}")
 
 
 class RelayAuthError(RuntimeError):
@@ -273,6 +290,62 @@ def _header_safe_value(value: str, fallback: str) -> str:
     return f"=?UTF-8?B?{encoded}?="
 
 
+def _drop_unresolved_variables(text: str) -> str:
+    """Remove literal OCI dynamic variables, with the " | " separators around them."""
+    lines = []
+    for line in text.splitlines():
+        if not UNRESOLVED_VARIABLE.search(line):
+            lines.append(line)
+            continue
+        parts = [re.sub(r"\s{2,}", " ", part).strip() for part in UNRESOLVED_VARIABLE.sub("", line).split("|")]
+        lines.append(" | ".join(part for part in parts if part.strip(" .,;:")))
+    return "\n".join(lines)
+
+
+def _sequence_id(raw_text: str) -> str:
+    """ntfy sequence ID for an OCI alarm or event, or "" when the payload has no identity.
+
+    ntfy accepts [-_A-Za-z0-9]{1,64} (server.go sequenceIDRegex), so the identity is hashed.
+    """
+    try:
+        payload = json.loads(raw_text) if raw_text else {}
+    except json.JSONDecodeError:
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    event_id = _pick(payload.get("eventID"))
+    dedupe_key = _pick(payload.get("dedupekey"))
+    millis = payload.get("timestampEpochMillis")
+    if isinstance(millis, bool) or not isinstance(millis, (int, str)):
+        millis = ""
+    millis = str(millis).strip()
+    if event_id:
+        identity = f"event|{event_id}"
+    elif dedupe_key and millis:
+        identity = f"alarm|{dedupe_key}|{millis}|{_pick(payload.get('type'))}"
+    else:
+        return ""
+    return SEQUENCE_ID_PREFIX + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:40]
+
+
+def _already_published(url: str, headers: dict[str, str], sequence_id: str) -> bool:
+    """True when the topic cache already holds a message with this sequence ID.
+
+    Polls the cached messages (https://docs.ntfy.sh/subscribe/api/#poll-for-messages);
+    each cached message carries a sequence_id field.
+    """
+    poll = requests.get(f"{url}/json", params={"poll": "1", "since": DEDUPE_WINDOW}, headers=headers, timeout=10)
+    poll.raise_for_status()
+    for line in poll.text.splitlines():
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(message, dict) and message.get("event") == "message" and message.get("sequence_id") == sequence_id:
+            return True
+    return False
+
+
 def _priority_for_tag(tag: str, *, resolved: bool = False) -> str:
     if resolved:
         return "2"
@@ -323,6 +396,7 @@ def _build_publish_headers(
     click: str,
     cf_access_client_id: str,
     cf_access_client_secret: str,
+    sequence_id: str = "",
 ) -> dict[str, str]:
     headers = {
         "Authorization": f"Bearer {token}",
@@ -332,6 +406,8 @@ def _build_publish_headers(
     }
     if click:
         headers["Click"] = click
+    if sequence_id:
+        headers["X-Sequence-ID"] = sequence_id
     if cf_access_client_id and cf_access_client_secret:
         headers["CF-Access-Client-Id"] = cf_access_client_id
         headers["CF-Access-Client-Secret"] = cf_access_client_secret
@@ -666,7 +742,7 @@ def _format_message(raw_text: str) -> NotificationMessage:
     payload, body = _parse_payload(raw_text)
 
     title = _pick(
-        payload.get("title"),
+        _drop_unresolved_variables(_pick(payload.get("title"))),
         body.get("alarmDisplayName"),
         body.get("displayName"),
         body.get("type"),
@@ -688,13 +764,13 @@ def _format_message(raw_text: str) -> NotificationMessage:
     # with the alarm URL and summary.
     alarm_metadata = _first_dict(payload.get("alarmMetaData"))
     plain_body = payload.get("body") if isinstance(payload.get("body"), str) and not body else ""
-    summary = _pick(
+    summary = _drop_unresolved_variables(_pick(
         body.get("body"),
         body.get("summary"),
         body.get("message"),
         plain_body,
         alarm_metadata.get("alarmSummary"),
-    )
+    ))
     click = _pick(alarm_metadata.get("alarmUrl"))
     normalized_state = lifecycle.upper() if lifecycle else "EVENT"
     meta = _meta_line(
@@ -984,7 +1060,9 @@ def handler(ctx, data: Optional[io.BytesIO] = None):
         formatter = stage
         _log_json(logging.DEBUG, "prepared ntfy relay payload", stage=stage, formatter=formatter, title=title, tag=tag, priority=priority, click=click)
 
-        stage = "publish_ntfy"
+        # Only OCI Notifications redelivers; gateway callers get no sequence ID.
+        sequence_id = "" if request_url else _sequence_id(raw_text)
+        publish_url = f"https://{ntfy_host}/{topic}"
         publish_headers = _build_publish_headers(
             token=token,
             header_title=header_title,
@@ -993,9 +1071,35 @@ def handler(ctx, data: Optional[io.BytesIO] = None):
             click=click,
             cf_access_client_id=cf_access_client_id,
             cf_access_client_secret=cf_access_client_secret,
+            sequence_id=sequence_id,
         )
+        if sequence_id:
+            stage = "check_duplicate"
+            try:
+                duplicate = _already_published(publish_url, publish_headers, sequence_id)
+            except Exception as exc:  # noqa: BLE001
+                # A failed check must not drop an alert: publish and accept a possible duplicate.
+                # Only the type and status are logged; exception text can carry the topic URL.
+                duplicate = False
+                _log_json(
+                    logging.WARNING,
+                    "duplicate check failed; publishing anyway",
+                    error_type=type(exc).__name__,
+                    http_status=getattr(getattr(exc, "response", None), "status_code", None),
+                    sequence_id=sequence_id,
+                )
+            if duplicate:
+                _log_json(logging.INFO, "skipped redelivered notification", formatter=formatter, sequence_id=sequence_id, title=title)
+                return response.Response(
+                    ctx,
+                    response_data=json.dumps({"ok": True, "duplicate": True, "title": title}, ensure_ascii=False),
+                    headers={"Content-Type": "application/json"},
+                    status_code=200,
+                )
+
+        stage = "publish_ntfy"
         publish_response = requests.post(
-            f"https://{ntfy_host}/{topic}",
+            publish_url,
             headers=publish_headers,
             data=message.encode("utf-8"),
             timeout=15,
@@ -1007,6 +1111,7 @@ def handler(ctx, data: Optional[io.BytesIO] = None):
             stage=stage,
             formatter=formatter,
             title=title,
+            sequence_id=sequence_id,
             status_code=publish_response.status_code,
         )
 

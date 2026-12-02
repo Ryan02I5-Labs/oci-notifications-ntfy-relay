@@ -37,6 +37,34 @@ the click target is the alert's `runbook_url`, falling back to `generatorURL`:
 Prometheus builds `generatorURL` from `--web.external-url`, which is usually an
 in-cluster address that a phone cannot open.
 
+### Redelivered notifications
+
+OCI Notifications delivers each message
+[at least once](https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm)
+and retries when the function does not answer in time, for example during a
+cold start, so one alarm can invoke the function twice. Following Oracle's
+[duplicate-processing guidance](https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationbestpractices.htm),
+the relay derives an identity from `dedupekey` + `timestampEpochMillis` (+ `type`)
+for alarms and from `eventID` for events, and publishes it as the ntfy
+[sequence ID](https://docs.ntfy.sh/publish/) (`X-Sequence-ID`, hashed to fit
+ntfy's `[-_A-Za-z0-9]{1,64}`). Before publishing, it polls the topic's cached
+messages from the last 3 hours, which covers Notifications' default two-hour
+retry duration, and skips the delivery when that sequence ID is already there.
+
+- The ntfy token needs read access to the topic for this check. If the poll
+  fails (for example `403` for a write-only token), the relay logs
+  `duplicate check failed; publishing anyway` and publishes: a possible
+  duplicate is better than a lost alert.
+- Two deliveries that arrive at the same moment can both pass the check; the
+  redeliveries seen in practice come a minute or more apart.
+- HCP Terraform and Alertmanager requests are not checked; they carry no
+  sequence ID.
+- OCI Monitoring leaves a dynamic variable that has no value, such as
+  `{{metricValues}}` in an `OK` or `RESET` message, as literal text
+  ([dynamic variables](https://docs.oracle.com/en-us/iaas/Content/Monitoring/Tasks/update-alarm-dynamic-variables.htm)).
+  The relay removes such leftovers, together with the ` | ` separators around
+  them, from the alarm title and body.
+
 Since ntfy v2.14.0 the server can render Alertmanager webhooks itself through
 [message templating](https://docs.ntfy.sh/publish/#message-templating)
 (`?template=alertmanager` or a custom template file). When Alertmanager can
@@ -104,7 +132,7 @@ Function configuration keys:
 | `NTFY_HOST` | yes | ntfy server host name; the relay posts to `https://<NTFY_HOST>/<topic>`. |
 | `OCI_VAULT_ID` | yes | OCID of the Vault that holds the secrets below. |
 | `NTFY_TOPIC_SECRET_NAME` | yes | Vault secret holding the ntfy topic. |
-| `NTFY_TOKEN_SECRET_NAME` | yes | Vault secret holding an ntfy token with write access to the topic. |
+| `NTFY_TOKEN_SECRET_NAME` | yes | Vault secret holding an ntfy token with read-write access to the topic (read is used only for the [duplicate check](#redelivered-notifications); with write-only access the relay still publishes). |
 | `HCP_TERRAFORM_NOTIFICATION_SECRET_NAME` | for HCP Terraform | Vault secret holding the notification HMAC token. |
 | `ALERTMANAGER_WEBHOOK_TOKEN_SECRET_NAME` | for Alertmanager | Vault secret holding the bearer token Alertmanager sends. |
 | `NTFY_CLOUDFLARE_ACCESS_CLIENT_ID_SECRET_NAME`, `NTFY_CLOUDFLARE_ACCESS_CLIENT_SECRET_SECRET_NAME` | optional, together | Vault secrets for a Cloudflare Access service token in front of ntfy. |
