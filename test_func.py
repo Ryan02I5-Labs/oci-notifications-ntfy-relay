@@ -613,6 +613,7 @@ class FormatMessageTests(unittest.TestCase):
         self.assertEqual(drop("a | {{x}} | {{y}}."), "a")
         self.assertEqual(drop("first | line\nsecond {{x}}"), "first | line\nsecond")
         self.assertEqual(drop("no variables | here"), "no variables | here")
+        self.assertEqual(drop("query: a || b | {{metricValues}}"), "query: a || b")
 
     def test_sequence_id_follows_oracle_dedupe_identity(self):
         firing = json.dumps(self._raw_alarm("OK_TO_FIRING", "FIRING"))
@@ -815,6 +816,7 @@ class HandlerTests(unittest.TestCase):
         published = []
         self.publish_headers = []
         self.polls = []
+        self.poll_headers = []
 
         def fake_post(url, headers, data, timeout):
             published.append(url)
@@ -825,6 +827,7 @@ class HandlerTests(unittest.TestCase):
 
         def fake_get(url, params, headers, timeout):
             self.polls.append((url, params))
+            self.poll_headers.append(headers)
             if poll:
                 return poll(url)
             return types.SimpleNamespace(status_code=200, raise_for_status=lambda: None, text="")
@@ -893,6 +896,8 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(published, ["https://ntfy.example.com/secret-topic"])
         self.assertEqual(self.publish_headers[0]["X-Sequence-ID"], func._sequence_id(alarm))
         self.assertEqual(self.polls, [("https://ntfy.example.com/secret-topic/json", {"poll": "1", "since": "3h"})])
+        # ntfy treats Title, Tags and Priority request headers as filters, so the poll sends credentials only.
+        self.assertEqual(self.poll_headers, [{"Authorization": "Bearer secret-token"}])
 
     def test_redelivered_alarm_is_not_published_again(self):
         alarm = json.dumps(FormatMessageTests._raw_alarm("OK_TO_FIRING", "FIRING"))

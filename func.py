@@ -77,6 +77,11 @@ RUNTIME_ARCHITECTURE = platform.machine()
 # ntfy keeps messages for 12 h by default (https://docs.ntfy.sh/config/).
 DEDUPE_WINDOW = "3h"
 SEQUENCE_ID_PREFIX = "oci-"
+# (connect, read): a slow check fails open quickly and leaves the 30 s budget to the publish.
+DEDUPE_POLL_TIMEOUT = (3, 5)
+# A single "|" is the separator OCI alarm texts use; "||" is left alone.
+POLL_HEADER_NAMES = ("Authorization", "CF-Access-Client-Id", "CF-Access-Client-Secret")
+SEPARATOR = re.compile(r"(?<!\|)\|(?!\|)")
 # OCI Monitoring leaves a dynamic variable such as {{metricValues}} as literal
 # text when it has no value, for example in an OK or RESET message
 # (https://docs.oracle.com/en-us/iaas/Content/Monitoring/Tasks/update-alarm-dynamic-variables.htm).
@@ -297,7 +302,7 @@ def _drop_unresolved_variables(text: str) -> str:
         if not UNRESOLVED_VARIABLE.search(line):
             lines.append(line)
             continue
-        parts = [re.sub(r"\s{2,}", " ", part).strip() for part in UNRESOLVED_VARIABLE.sub("", line).split("|")]
+        parts = [re.sub(r"\s{2,}", " ", part).strip() for part in SEPARATOR.split(UNRESOLVED_VARIABLE.sub("", line))]
         lines.append(" | ".join(part for part in parts if part.strip(" .,;:")))
     return "\n".join(lines)
 
@@ -332,9 +337,17 @@ def _already_published(url: str, headers: dict[str, str], sequence_id: str) -> b
     """True when the topic cache already holds a message with this sequence ID.
 
     Polls the cached messages (https://docs.ntfy.sh/subscribe/api/#poll-for-messages);
-    each cached message carries a sequence_id field.
+    a message published with X-Sequence-ID carries it as sequence_id. Only
+    credentials are sent: ntfy reads Title, Tags and Priority request headers
+    as subscribe filters (server/types.go parseQueryFilters).
     """
-    poll = requests.get(f"{url}/json", params={"poll": "1", "since": DEDUPE_WINDOW}, headers=headers, timeout=10)
+    poll_headers = {name: value for name, value in headers.items() if name in POLL_HEADER_NAMES}
+    poll = requests.get(
+        f"{url}/json",
+        params={"poll": "1", "since": DEDUPE_WINDOW},
+        headers=poll_headers,
+        timeout=DEDUPE_POLL_TIMEOUT,
+    )
     poll.raise_for_status()
     for line in poll.text.splitlines():
         try:
