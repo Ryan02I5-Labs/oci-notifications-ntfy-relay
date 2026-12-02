@@ -596,6 +596,56 @@ class FormatMessageTests(unittest.TestCase):
         self.assertEqual(tag, "warning")
         self.assertEqual(priority, "4")
 
+    def test_reset_message_drops_unresolved_dynamic_variables(self):
+        payload = self._raw_alarm("RESET", "OK")
+        payload["body"] = "Trigger: HostDriftCount > 0 for a node | {{metricValues}} | 2026-12-02T03:55:00Z."
+        payload["alarmMetaData"][0]["alarmSummary"] = "Host drift at 2026-12-02T03:55:00Z | {{metricValues}}"
+
+        _, _, message, _, _, _ = func._format_message(json.dumps(payload))
+
+        self.assertNotIn("{{", message)
+        self.assertEqual(message.splitlines()[0], "Trigger: HostDriftCount > 0 for a node | 2026-12-02T03:55:00Z.")
+
+    def test_body_of_only_unresolved_variables_falls_back_to_alarm_summary(self):
+        payload = self._raw_alarm("RESET", "OK")
+        payload["body"] = "{{metricValues}}"
+        payload["alarmMetaData"][0]["alarmSummary"] = "Host drift at 2026-12-02T03:55:00Z | {{metricValues}}"
+
+        _, _, message, _, _, _ = func._format_message(json.dumps(payload))
+
+        self.assertEqual(message.splitlines()[0], "Host drift at 2026-12-02T03:55:00Z")
+        self.assertNotIn("alarmMetaData", message)
+
+    def test_drop_unresolved_variables_keeps_other_text(self):
+        drop = func._drop_unresolved_variables
+        self.assertEqual(drop("Host drift at 10:00 | {{metricValues}}"), "Host drift at 10:00")
+        self.assertEqual(drop("value {{metricValues}} now"), "value now")
+        self.assertEqual(drop("a | {{x}} | {{y}}."), "a")
+        self.assertEqual(drop("first | line\nsecond {{x}}"), "first | line\nsecond")
+        self.assertEqual(drop("no variables | here"), "no variables | here")
+        self.assertEqual(drop("query: a || b | {{metricValues}}"), "query: a || b")
+
+    def test_sequence_id_follows_oracle_dedupe_identity(self):
+        firing = json.dumps(self._raw_alarm("OK_TO_FIRING", "FIRING"))
+        later = self._raw_alarm("OK_TO_FIRING", "FIRING")
+        later["timestampEpochMillis"] = 1793354460000
+        recovered = json.dumps(self._raw_alarm("FIRING_TO_OK", "OK"))
+
+        sequence_id = func._sequence_id(firing)
+        self.assertRegex(sequence_id, r"^[-_A-Za-z0-9]{1,64}$")
+        self.assertEqual(sequence_id, func._sequence_id(firing))
+        self.assertNotEqual(sequence_id, func._sequence_id(json.dumps(later)))
+        self.assertNotEqual(sequence_id, func._sequence_id(recovered))
+
+    def test_sequence_id_uses_event_id_and_skips_payloads_without_identity(self):
+        event = func._sequence_id(json.dumps({"eventType": "com.oraclecloud.cloudguard.problemdetected", "eventID": "e-1"}))
+        self.assertRegex(event, r"^oci-[0-9a-f]{40}$")
+        self.assertNotEqual(event, func._sequence_id(json.dumps({"eventID": "e-2"})))
+        self.assertEqual(func._sequence_id(json.dumps({"title": "x", "body": "y"})), "")
+        self.assertEqual(func._sequence_id(json.dumps({"dedupekey": "k", "timestampEpochMillis": True})), "")
+        self.assertEqual(func._sequence_id("not json"), "")
+        self.assertEqual(func._sequence_id("[]"), "")
+
 
     def test_formats_hcp_official_payload_status_from_notifications(self):
         # Shape from HashiCorp's run notification payload reference.
@@ -772,14 +822,25 @@ class HandlerTests(unittest.TestCase):
         def Headers(self):
             return {}
 
-    def _invoke(self, body, *, request_url=None, headers=None, post=None):
+    def _invoke(self, body, *, request_url=None, headers=None, post=None, poll=None):
         published = []
+        self.publish_headers = []
+        self.polls = []
+        self.poll_headers = []
 
         def fake_post(url, headers, data, timeout):
             published.append(url)
+            self.publish_headers.append(headers)
             if post:
                 return post(url)
             return types.SimpleNamespace(status_code=200, raise_for_status=lambda: None)
+
+        def fake_get(url, params, headers, timeout):
+            self.polls.append((url, params))
+            self.poll_headers.append(headers)
+            if poll:
+                return poll(url)
+            return types.SimpleNamespace(status_code=200, raise_for_status=lambda: None, text="")
 
         def fake_response(ctx, response_data, headers, status_code):
             return {"status_code": status_code, "body": json.loads(response_data)}
@@ -787,7 +848,7 @@ class HandlerTests(unittest.TestCase):
         raw = body.encode("utf-8")
         with patch.dict(func.os.environ, self.ENV, clear=False), patch.object(
             func, "_get_secret_value", side_effect=lambda vault_id, name: self.SECRETS[name]
-        ), patch.object(func, "requests", types.SimpleNamespace(post=fake_post)), patch.object(
+        ), patch.object(func, "requests", types.SimpleNamespace(post=fake_post, get=fake_get)), patch.object(
             func, "response", types.SimpleNamespace(Response=fake_response)
         ):
             result = func.handler(self.Ctx(request_url, headers), io.BytesIO(raw))
@@ -836,6 +897,64 @@ class HandlerTests(unittest.TestCase):
 
         self.assertEqual(result["status_code"], 200)
         self.assertEqual(published, ["https://ntfy.example.com/secret-topic"])
+
+    def test_alarm_is_published_with_sequence_id_after_cache_check(self):
+        alarm = json.dumps(FormatMessageTests._raw_alarm("OK_TO_FIRING", "FIRING"))
+        result, published = self._invoke(alarm)
+
+        self.assertEqual(result["status_code"], 200)
+        self.assertEqual(published, ["https://ntfy.example.com/secret-topic"])
+        self.assertEqual(self.publish_headers[0]["X-Sequence-ID"], func._sequence_id(alarm))
+        self.assertEqual(self.polls, [("https://ntfy.example.com/secret-topic/json", {"poll": "1", "since": "3h"})])
+        # ntfy treats Title, Tags and Priority request headers as filters, so the poll sends credentials only.
+        self.assertEqual(self.poll_headers, [{"Authorization": "Bearer secret-token"}])
+
+    def test_redelivered_alarm_is_not_published_again(self):
+        alarm = json.dumps(FormatMessageTests._raw_alarm("OK_TO_FIRING", "FIRING"))
+        cached = "\n".join([
+            json.dumps({"event": "message", "id": "a", "sequence_id": "a"}),
+            json.dumps({"event": "message", "id": "b", "sequence_id": func._sequence_id(alarm)}),
+        ])
+
+        with self.assertLogs("ntfy-relay", level="INFO") as logs:
+            result, published = self._invoke(
+                alarm,
+                poll=lambda url: types.SimpleNamespace(status_code=200, raise_for_status=lambda: None, text=cached),
+            )
+
+        self.assertEqual(result["status_code"], 200)
+        self.assertTrue(result["body"]["duplicate"])
+        self.assertEqual(published, [])
+        self.assertIn("skipped redelivered notification", "\n".join(logs.output))
+
+    def test_failed_cache_check_still_publishes_without_leaking_topic(self):
+        def failing_poll(url):
+            raise RuntimeError(f"403 Client Error: Forbidden for url: {url}")
+
+        with self.assertLogs("ntfy-relay", level="WARNING") as logs:
+            result, published = self._invoke(
+                json.dumps(FormatMessageTests._raw_alarm("OK_TO_FIRING", "FIRING")),
+                poll=failing_poll,
+            )
+
+        self.assertEqual(result["status_code"], 200)
+        self.assertEqual(published, ["https://ntfy.example.com/secret-topic"])
+        joined = "\n".join(logs.output)
+        self.assertIn("duplicate check failed", joined)
+        self.assertNotIn("secret-topic", joined)
+
+    def test_gateway_requests_skip_the_cache_check(self):
+        body = json.dumps({"payload_version": 1, "workspace_name": "ws", "notifications": [{"trigger": "run:completed"}]})
+        signature = hmac.new(b"hcp-hmac-key", body.encode("utf-8"), hashlib.sha512).hexdigest()
+        result, published = self._invoke(
+            body,
+            request_url="/webhooks/hcp-terraform-learning",
+            headers={"x-tfe-notification-signature": signature},
+        )
+
+        self.assertEqual(result["status_code"], 200)
+        self.assertEqual(self.polls, [])
+        self.assertNotIn("X-Sequence-ID", self.publish_headers[0])
 
     def test_structured_logs_include_runtime_architecture(self):
         with self.assertLogs("ntfy-relay", level="INFO") as logs:
