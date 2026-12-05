@@ -83,9 +83,11 @@ DEDUPE_POLL_TIMEOUT = (3, 5)
 POLL_HEADER_NAMES = ("Authorization", "CF-Access-Client-Id", "CF-Access-Client-Secret")
 SEPARATOR = re.compile(r"(?<!\|)\|(?!\|)")
 # OCI Monitoring leaves a dynamic variable such as {{metricValues}} as literal
-# text when it has no value, for example in an OK or RESET message
+# text when it has no value, for example in an OK or RESET message. The same page
+# documents the triple-brace form ({{{metricValues}}}) that turns off HTML escaping,
+# which alarm texts sent to ntfy as plain text use, so both forms are matched
 # (https://docs.oracle.com/en-us/iaas/Content/Monitoring/Tasks/update-alarm-dynamic-variables.htm).
-UNRESOLVED_VARIABLE = re.compile(r"\{\{[^{}\n]*\}\}")
+UNRESOLVED_VARIABLE = re.compile(r"\{\{\{[^{}\n]*\}\}\}|\{\{[^{}\n]*\}\}")
 
 
 class RelayAuthError(RuntimeError):

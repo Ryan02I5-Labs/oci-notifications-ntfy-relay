@@ -63,7 +63,11 @@ retry duration, and skips the delivery when that sequence ID is already there.
   `{{metricValues}}` in an `OK` or `RESET` message, as literal text
   ([dynamic variables](https://docs.oracle.com/en-us/iaas/Content/Monitoring/Tasks/update-alarm-dynamic-variables.htm)).
   The relay removes such leftovers, together with the ` | ` separators around
-  them, from the alarm title and body.
+  them, from the alarm title and body. This covers the triple-brace form as
+  well (`{{{metricValues}}}`), which the same page documents for turning off
+  HTML escaping. Alarm texts sent to ntfy are plain text, so prefer that form:
+  with double braces OCI shows characters such as `=` and `"` in the metric
+  expression as `&#61;` and `&quot;`.
 
 Since ntfy v2.14.0 the server can render Alertmanager webhooks itself through
 [message templating](https://docs.ntfy.sh/publish/#message-templating)
