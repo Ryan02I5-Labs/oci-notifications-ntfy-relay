@@ -625,6 +625,23 @@ class FormatMessageTests(unittest.TestCase):
         self.assertEqual(drop("no variables | here"), "no variables | here")
         self.assertEqual(drop("query: a || b | {{metricValues}}"), "query: a || b")
 
+    def test_drop_unresolved_variables_removes_triple_brace_form(self):
+        # {{{variable}}} turns off HTML escaping in OCI alarm messages; none of its braces may remain.
+        drop = func._drop_unresolved_variables
+        self.assertEqual(drop("Host drift at 10:00 | {{{metricValues}}}"), "Host drift at 10:00")
+        self.assertEqual(drop("value {{{metricValues}}} now"), "value now")
+        self.assertEqual(drop("a | {{{metricValues}}} | {{timestamp}}."), "a")
+
+    def test_reset_message_drops_unresolved_triple_brace_variables(self):
+        payload = self._raw_alarm("RESET", "OK")
+        payload["body"] = "Trigger: HostDriftCount > 0 for a node | {{{metricValues}}} | 2026-12-02T03:55:00Z."
+
+        _, _, message, _, _, _ = func._format_message(json.dumps(payload))
+
+        self.assertNotIn("{", message)
+        self.assertNotIn("}", message.splitlines()[0])
+        self.assertEqual(message.splitlines()[0], "Trigger: HostDriftCount > 0 for a node | 2026-12-02T03:55:00Z.")
+
     def test_sequence_id_follows_oracle_dedupe_identity(self):
         firing = json.dumps(self._raw_alarm("OK_TO_FIRING", "FIRING"))
         later = self._raw_alarm("OK_TO_FIRING", "FIRING")
