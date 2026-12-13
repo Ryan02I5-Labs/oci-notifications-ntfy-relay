@@ -12,7 +12,8 @@ on:
   branch_protection_rule:
   # Keeps the Maintained check current: https://github.com/ossf/scorecard/blob/main/docs/checks.md#maintained
   schedule:
-    - cron: "17 3 * * 1"
+    - cron: "17 12 * * 1"
+      timezone: Asia/Tokyo
   push:
     branches:
       - main
