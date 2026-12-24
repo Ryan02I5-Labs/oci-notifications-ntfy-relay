@@ -8,6 +8,8 @@ on:
   push:
     branches:
       - main
+  # The release workflow runs the same checks on the release tag.
+  workflow_call:
 
 permissions: {}
 
@@ -43,10 +45,9 @@ jobs:
         run: '"${RUNNER_TEMP}/venv/bin/python" -m unittest discover -s . -p "test_func.py" -v'
 
   smoke:
-    # Docker's "Test before push" flow on a native runner per platform (no
-    # QEMU), so each image is built and run on the architecture it targets.
-    # Oracle makes verifying both architectures the image owner's job
-    # ("Specifying the Compute Architecture on Which to Run Functions").
+    # Builds the image and runs the unit tests inside it on a native runner per
+    # platform (no QEMU). Oracle makes verifying both architectures the image
+    # owner's job ("Specifying the Compute Architecture on Which to Run Functions").
     name: Smoke test image (${{ matrix.platform }})
     needs: test
     strategy:
@@ -55,10 +56,8 @@ jobs:
         include:
           - platform: linux/amd64
             runner: ubuntu-24.04
-            machine: x86_64
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
-            machine: aarch64
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -69,33 +68,5 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Build and load
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: ${{ matrix.platform }}
-          load: true
-          push: false
-          tags: oci-notifications-ntfy-relay:smoke
-
-      - name: Run the unit tests inside the image
-        run: |
-          docker run --rm -v "${PWD}/test_func.py:/function/test_func.py:ro" --entrypoint python3.12 \
-            oci-notifications-ntfy-relay:smoke -m unittest test_func
-
-      - name: Import the function on its architecture
-        env:
-          EXPECTED_MACHINE: ${{ matrix.machine }}
-        run: |
-          machine="$(docker run --rm --entrypoint python3.12 oci-notifications-ntfy-relay:smoke \
-            -c 'import fdk, oci, requests, func; print(func.RUNTIME_ARCHITECTURE)')"
-          echo "runtime architecture: ${machine}"
-          [[ "${machine}" == "${EXPECTED_MACHINE}" ]]
-          # TZ must resolve inside the image; without zone data it would fall back to UTC.
-          zone="$(docker run --rm -e TZ=Asia/Tokyo --entrypoint python3.12 oci-notifications-ntfy-relay:smoke \
-            -c 'import func; print(func.DISPLAY_ZONE)')"
-          echo "display zone: ${zone}"
-          [[ "${zone}" == "Asia/Tokyo" ]]
+      - name: Build and test the image
+        run: docker build --target test .
