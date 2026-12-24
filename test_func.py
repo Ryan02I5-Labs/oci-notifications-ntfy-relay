@@ -645,11 +645,16 @@ class FormatMessageTests(unittest.TestCase):
     def test_hcp_errored_run_stays_critical(self):
         payload = {
             "workspace_name": "example-workspace",
+            "run_message": "feat: example change (#1)\n\nLonger description that the phone does not need.",
             "notifications": [{"trigger": "run:errored", "run_status": "errored", "message": "Run Errored"}],
         }
-        title, _, tag, priority, _ = func._format_hcp_message(payload)
+        title, message, tag, priority, _ = func._format_hcp_message(payload)
 
         self.assertEqual(title, "CRITICAL · Run Errored · example-workspace")
+        self.assertEqual(message.splitlines(), [
+            "feat: example change (#1)",
+            "source: HCP Terraform · status: errored · trigger: run:errored",
+        ])
         self.assertEqual((tag, priority), ("rotating_light", "5"))
 
     def test_osmh_failure_event_without_updates_is_not_a_recovery(self):
