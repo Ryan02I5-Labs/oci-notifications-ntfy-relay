@@ -1069,6 +1069,193 @@ class DisplayTimeTests(unittest.TestCase):
 
 
 
+class MessageLanguageTests(unittest.TestCase):
+    OSMH_SUMMARY = {
+        "display_name": "example-worker-01",
+        "updates_available": 12,
+        "security_updates_available": 2,
+        "bug_updates_available": 4,
+        "enhancement_updates_available": 5,
+        "other_updates_available": 1,
+        "reboot_required": True,
+        "os_name": "Oracle Linux",
+        "os_version": "9.6",
+        "security_errata": ["ELSA-2026-1000"],
+        "package_examples": ["openssl"],
+    }
+
+    def setUp(self):
+        self.enterContext(patch.object(func, "DISPLAY_ZONE", func.timezone.utc))
+
+    @staticmethod
+    def _cloud_guard(event, **details):
+        return {
+            "eventType": f"com.oraclecloud.cloudguard.{event}",
+            "data": {
+                "resourceName": "Bucket is public",
+                "resourceId": "ocid1.cloudguardproblem.oc1..example",
+                "compartmentName": "example",
+                "additionalDetails": details,
+            },
+        }
+
+    def _samples(self):
+        """Yield payloads that together reach every text the relay adds."""
+        alarm = FormatMessageTests._raw_alarm
+        yield func._format_message, {**alarm("OK_TO_FIRING", "FIRING"), "region": "ap-osaka-1"}, None
+        yield func._format_message, alarm("FIRING_TO_OK", "OK"), None
+        yield func._format_message, alarm("RESET", "OK"), None
+        yield func._format_message, {"body": "text"}, None
+
+        osmh = "com.oraclecloud.osmh."
+        for event_type in (*func.OSMH_EVENT_LABELS, osmh, f"{osmh}createevent.somethingnew"):
+            event = {"eventType": event_type, "eventTime": "2026-10-30T10:00:00Z", "data": {"resourceId": "ocid1.example"}}
+            for summary in (self.OSMH_SUMMARY, {"display_name": "example-worker-01"}, {}):
+                yield func._format_osmh_message, event, summary
+
+        details = {
+            "riskLevel": "CRITICAL",
+            "problemDescription": "Anyone can read the bucket.",
+            "problemRecommendation": "Make the bucket private.",
+            "resourceName": "example-bucket",
+            "resourceType": "Bucket",
+            "region": "ap-osaka-1",
+            "status": "OPEN",
+            "firstDetected": "2026-10-30T10:00:00Z",
+            "lastDetected": "2026-10-30T11:00:00Z",
+        }
+        for event in ("problemdetected", "problemdismissed", "problemremediated"):
+            yield func._format_cloud_guard_message, self._cloud_guard(event, **details), None
+        yield func._format_cloud_guard_message, {"eventType": "com.oraclecloud.cloudguard.problemdetected"}, None
+
+        alert = {"startsAt": "2026-10-30T10:00:00Z", "endsAt": "2026-10-30T11:00:00Z", "generatorURL": "https://prometheus.example"}
+        labels = {"alertname": "KubePodCrashLooping", "namespace": "monitoring", "severity": "critical"}
+        yield func._format_alertmanager_message, {"status": "firing", "alerts": [alert]}, None
+        yield func._format_alertmanager_message, {
+            "status": "resolved",
+            "commonLabels": labels,
+            "commonAnnotations": {"summary": "Pod is crash looping.", "runbook_url": "https://runbooks.example"},
+            "alerts": [alert, alert],
+        }, None
+
+        run = {
+            "organization_name": "example",
+            "workspace_name": "example-workspace",
+            "run_id": "run-example",
+            "run_url": "https://app.terraform.io/example",
+            "run_message": "Merge pull request",
+            "vcs_branch_name": "main",
+            "vcs_commit_sha": "0123456789abcdef",
+            "vcs_pull_request_url": "https://github.com/example/example/pull/1",
+        }
+        for trigger, status in (("run:needs_attention", "planned"), ("run:errored", "errored"), ("run:completed", "applied")):
+            yield func._format_hcp_message, {**run, "notifications": [{"trigger": trigger, "run_status": status}]}, None
+        yield func._format_hcp_message, {}, None
+        yield func._format_hcp_message, "", None
+        verification = {"trigger": "verification", "notification_configuration_id": "nc-example"}
+        yield func._format_hcp_message, {**run, **verification, "run_message": ""}, None
+        yield func._format_hcp_message, {"trigger": "verification"}, None
+
+    def _render(self, language, formatter, payload, summary):
+        with patch.object(func, "MESSAGE_LANGUAGE", language), patch.object(
+            func, "_get_osmh_managed_instance_summary", return_value=summary
+        ):
+            return formatter(json.dumps(payload) if payload != "" else "")
+
+    def test_oci_alarm_in_both_languages(self):
+        payload = {**FormatMessageTests._raw_alarm("OK_TO_FIRING", "FIRING"), "region": "ap-osaka-1"}
+        title, _, message, _, _, _ = self._render("en", func._format_message, payload, None)
+        self.assertEqual(title, "CRITICAL · example | ntfy-relay | Relay Errors")
+        self.assertEqual(message, (
+            "ntfy relay function returned errors.\n"
+            "source: OCI Alarm · severity: CRITICAL · state: OK_TO_FIRING · region: ap-osaka-1 · time: 2026-10-30 10:00:00 UTC\n"
+            "alarm_url: https://cloud.oracle.com/monitoring/alarms/example"
+        ))
+
+        title, header_title, message, _, _, _ = self._render("zh-Hans", func._format_message, payload, None)
+        self.assertEqual(title, "紧急 · example | ntfy-relay | Relay Errors")
+        self.assertEqual(decoded_header(header_title), title)
+        self.assertEqual(message, (
+            "ntfy relay function returned errors.\n"
+            "来源: OCI Alarm · 级别: CRITICAL · 状态: OK_TO_FIRING · 区域: ap-osaka-1 · 时间: 2026-10-30 10:00:00 UTC\n"
+            "告警链接: https://cloud.oracle.com/monitoring/alarms/example"
+        ))
+
+    def test_osmh_in_both_languages(self):
+        payload = {
+            "eventType": "com.oraclecloud.osmh.refreshsoftwareonmanagedinstance",
+            "eventTime": "2026-10-30T10:00:00Z",
+            "data": {"resourceId": "ocid1.example"},
+        }
+        title, _, message, _, _, _ = self._render("en", func._format_osmh_message, payload, self.OSMH_SUMMARY)
+        self.assertEqual(title, "INFO · example-worker-01: Refresh software inventory")
+        self.assertEqual(message, (
+            "updates: 12 total, 2 security, 4 bugfix, 5 enhancement, 1 other\n"
+            "source: OCI OS Management Hub · object: example-worker-01 · event: Refresh software inventory"
+            " · time: 2026-10-30 10:00:00 UTC · os: Oracle Linux 9.6 · reboot_required: yes\n"
+            "security_errata: ELSA-2026-1000\n"
+            "package_examples: openssl\n"
+            "next_hop: review this managed instance in OCI OS Management Hub before scheduling maintenance."
+        ))
+
+        title, _, message, _, _, _ = self._render("zh-Hans", func._format_osmh_message, payload, self.OSMH_SUMMARY)
+        self.assertEqual(title, "提示 · example-worker-01: 刷新软件清单")
+        self.assertEqual(message, (
+            "可用更新: 共 12 个, 安全 2 个, 缺陷修复 4 个, 功能增强 5 个, 其他 1 个\n"
+            "来源: OCI OS Management Hub · 对象: example-worker-01 · 事件: 刷新软件清单"
+            " · 时间: 2026-10-30 10:00:00 UTC · 系统: Oracle Linux 9.6 · 需要重启: 是\n"
+            "安全公告: ELSA-2026-1000\n"
+            "软件包示例: openssl\n"
+            "下一步: 先在 OCI OS Management Hub 查看这台托管实例，再安排维护。"
+        ))
+
+    def test_translations_match_the_texts_in_use(self):
+        used = set()
+        translate = func._t
+
+        def recording(text):
+            used.add(text)
+            return translate(text)
+
+        with patch.object(func, "_t", recording):
+            func._state_word("tag without a state word")
+            for sample in self._samples():
+                self._render("en", *sample)
+        for language, texts in func.TRANSLATIONS.items():
+            with self.subTest(language=language):
+                self.assertEqual(sorted(used - set(texts)), [], "missing translations")
+                self.assertEqual(sorted(set(texts) - used), [], "translations no sample uses")
+                for text, translation in texts.items():
+                    self.assertEqual(translation.count("{count}"), text.count("{count}"), text)
+
+    def test_every_label_is_translated(self):
+        for sample in self._samples():
+            _, _, message, _, _, _ = self._render("zh-Hans", *sample)
+            self.assertNotRegex(message, r"(?m)(?:^| · )[a-z_]+: ")
+
+    def test_language_does_not_change_tag_priority_or_click(self):
+        for sample in self._samples():
+            with self.subTest(formatter=sample[0].__name__, payload=sample[1]):
+                self.assertEqual(self._render("zh-Hans", *sample)[3:], self._render("en", *sample)[3:])
+
+    def test_payload_text_is_not_translated(self):
+        payload = {**FormatMessageTests._raw_alarm("OK_TO_FIRING", "FIRING"), "title": "status", "body": "status: WARNING\nresolved"}
+        title, _, message, _, _, _ = self._render("zh-Hans", func._format_message, payload, None)
+        self.assertEqual(title, "紧急 · status")
+        self.assertEqual(message.splitlines()[:2], ["status: WARNING", "resolved"])
+
+    def test_language_setting(self):
+        for value, language in (("", "en"), ("en", "en"), ("zh-Hans", "zh-Hans"), (" zh-hans ", "zh-Hans")):
+            with self.subTest(value=value), patch.dict(func.os.environ, {"NTFY_LANGUAGE": value, "LANG": "zh_CN.UTF-8"}), patch.object(
+                func, "_log_json"
+            ) as log_json:
+                self.assertEqual(func._message_language(), language)
+                log_json.assert_not_called()
+        with patch.dict(func.os.environ, {"NTFY_LANGUAGE": "xx"}), patch.object(func, "_log_json") as log_json:
+            self.assertEqual(func._message_language(), "en")
+            log_json.assert_called_once()
+
+
 class StartupTimingTests(unittest.TestCase):
     @unittest.skipUnless(Path("/proc/self/stat").exists(), "needs Linux /proc")
     def test_process_age_is_a_small_non_negative_number(self):
