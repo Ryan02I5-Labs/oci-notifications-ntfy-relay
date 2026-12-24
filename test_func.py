@@ -875,23 +875,24 @@ class HandlerTests(unittest.TestCase):
         def fake_response(ctx, response_data, headers, status_code):
             return {"status_code": status_code, "body": json.loads(response_data)}
 
-        self.oci_clients = []
+        self.oci_clients = oci_clients = []
+        secrets = self.SECRETS
 
         class FakeSecretsClient:
-            def __init__(client, **options):
-                self.oci_clients.append(options)
+            def __init__(self, **options):
+                oci_clients.append(options)
 
-            def get_secret_bundle_by_name(client, secret_name, vault_id, stage):
-                content = base64.b64encode(self.SECRETS[secret_name].encode("utf-8")).decode("ascii")
+            def get_secret_bundle_by_name(self, secret_name, vault_id, stage):
+                content = base64.b64encode(secrets[secret_name].encode("utf-8")).decode("ascii")
                 return types.SimpleNamespace(
                     data=types.SimpleNamespace(secret_bundle_content=types.SimpleNamespace(content=content))
                 )
 
         class FakeManagedInstanceClient:
-            def __init__(client, **options):
-                self.oci_clients.append(options)
+            def __init__(self, **options):
+                oci_clients.append(options)
 
-            def get_managed_instance(client, managed_instance_id):
+            def get_managed_instance(self, managed_instance_id):
                 return types.SimpleNamespace(data=func.oci.os_management_hub.models.ManagedInstance(display_name="example-worker-01"))
 
         raw = body.encode("utf-8")
