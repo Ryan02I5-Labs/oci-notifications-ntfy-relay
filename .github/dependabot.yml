@@ -24,8 +24,12 @@ updates:
         update-types:
           - minor
           - patch
+  # requirements.in names the direct dependencies; pip-compile writes the full, hashed
+  # list to requirements.txt, and Dependabot reruns it. "all" adds the indirect ones.
   - package-ecosystem: pip
     directory: /
+    allow:
+      - dependency-type: all
     schedule:
       interval: daily
     cooldown:

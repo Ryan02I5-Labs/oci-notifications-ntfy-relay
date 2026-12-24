@@ -10,13 +10,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 
-sys.modules.setdefault("oci", types.SimpleNamespace(auth=types.SimpleNamespace(signers=types.SimpleNamespace())))
-sys.modules.setdefault("requests", types.SimpleNamespace())
-sys.modules.setdefault(
-    "fdk",
-    types.SimpleNamespace(response=types.SimpleNamespace(Response=object)),
-)
-
 MODULE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(MODULE_DIR))
 

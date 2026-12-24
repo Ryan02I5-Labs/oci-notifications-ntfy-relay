@@ -37,8 +37,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install the locked dependencies
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/venv"
+          "${RUNNER_TEMP}/venv/bin/pip" install --require-hashes -r requirements.txt
+
       - name: Run unit tests
-        run: python3 -m unittest discover -s . -p 'test_func.py' -v
+        run: '"${RUNNER_TEMP}/venv/bin/python" -m unittest discover -s . -p "test_func.py" -v'
 
   publish:
     name: Publish image to GHCR
