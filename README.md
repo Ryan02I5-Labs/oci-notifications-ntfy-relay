@@ -101,7 +101,8 @@ Body:   <human-readable explanation>
   cuts long titles at the end: `CRITICAL · Run Errored · <workspace>`.
   The reason is HCP's own `notifications[].message`
   ([payload reference](https://developer.hashicorp.com/terraform/cloud-docs/api-docs/notification-configurations/workspace)),
-  falling back to `run_status`. A verification request reads
+  falling back to `run_status`. A workspace event such as `assessment:drifted`
+  reads `INFO · <workspace>`. A verification request reads
   `TEST NOTIFICATION · <target>`.
 - An HCP Terraform `run:needs_attention` reads
   `NEEDS CONFIRMATION · <workspace>` at priority 2: the run waits

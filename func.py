@@ -16,29 +16,16 @@ import oci
 import requests
 from fdk import response
 
-_LOG_LEVELS = {
-    "CRITICAL": logging.CRITICAL,
-    "ERROR": logging.ERROR,
-    "WARNING": logging.WARNING,
-    "INFO": logging.INFO,
-    "DEBUG": logging.DEBUG,
-}
-
-
 QUIET_LIBRARY_LOGGERS = ("urllib3", "requests", "oci", "circuitbreaker")
 
 
 def _configure_logging() -> logging.Logger:
     level_name = os.environ.get("LOG_LEVEL", "INFO").strip().upper()
-    level = _LOG_LEVELS.get(level_name, logging.INFO)
-    # LOG_LEVEL applies to the relay logger only. The Fn FDK sets the root
-    # logger to DEBUG when it starts (fdk/log.py), so library loggers get an
+    level = logging.getLevelNamesMapping().get(level_name, logging.INFO)
+    # LOG_LEVEL applies to the relay logger only. The Fn FDK adds the root handler
+    # and sets the root logger to DEBUG (fdk/log.py), so library loggers get an
     # explicit level: urllib3 logs request paths at DEBUG, and the ntfy topic
     # is the path.
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s",
-    )
     for name in QUIET_LIBRARY_LOGGERS:
         logging.getLogger(name).setLevel(logging.WARNING)
     logger = logging.getLogger("ntfy-relay")
@@ -51,6 +38,14 @@ NotificationMessage = tuple[str, str, str, str, str]
 # (connect, read) timeouts for OCI SDK calls, well inside the 30 s function
 # timeout; the SDK default read timeout is 60 s.
 OCI_CLIENT_TIMEOUT = (5, 10)
+# The SDK's default strategy retries for up to 600 s, so a failing call would end in a
+# function timeout that logs no error
+# (https://docs.oracle.com/en-us/iaas/tools/python/latest/sdk_behaviors/retries.html).
+# With these limits the last attempt starts within 7 s (5 s plus one 2 s wait) and one
+# call ends within about 22 s.
+OCI_RETRY_STRATEGY = oci.retry.RetryStrategyBuilder(
+    max_attempts=3, total_elapsed_time_seconds=5, retry_max_wait_between_calls_seconds=2
+).get_retry_strategy()
 ALERTMANAGER_ROUTE_SUFFIX = "/alertmanager"
 # Alarm message types from Oracle's Alarm Message Format reference
 # (https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-format.htm).
@@ -294,9 +289,17 @@ def _require_env(name: str) -> str:
     return value
 
 
-def _get_secret_value(vault_id: str, secret_name: str) -> str:
-    signer = oci.auth.signers.get_resource_principals_signer()
-    secrets_client = oci.secrets.SecretsClient(config={}, signer=signer, timeout=OCI_CLIENT_TIMEOUT)
+def _oci_client_options() -> dict[str, Any]:
+    """Arguments for every OCI SDK client of one invocation, which share the signer."""
+    return {
+        "config": {},
+        "signer": oci.auth.signers.get_resource_principals_signer(),
+        "timeout": OCI_CLIENT_TIMEOUT,
+        "retry_strategy": OCI_RETRY_STRATEGY,
+    }
+
+
+def _get_secret_value(secrets_client: Any, vault_id: str, secret_name: str) -> str:
     bundle = secrets_client.get_secret_bundle_by_name(
         secret_name=secret_name,
         vault_id=vault_id,
@@ -306,62 +309,20 @@ def _get_secret_value(vault_id: str, secret_name: str) -> str:
     return base64.b64decode(content).decode("utf-8").strip()
 
 
-def _get_optional_secret_value(vault_id: str, env_name: str) -> str:
+def _get_optional_secret_value(secrets_client: Any, vault_id: str, env_name: str) -> str:
     secret_name = os.environ.get(env_name, "").strip()
     if not secret_name:
         return ""
-    return _get_secret_value(vault_id, secret_name)
+    return _get_secret_value(secrets_client, vault_id, secret_name)
 
 
-def _ctx_headers(ctx: Any) -> dict[str, str]:
-    # HTTPHeaders holds only the caller's headers on API Gateway invocations;
-    # Headers merges them with Fn platform headers, so prefer the former.
-    for accessor_name in ("HTTPHeaders", "Headers"):
-        accessor = getattr(ctx, accessor_name, None)
-        if accessor is None:
-            continue
-        headers = accessor() if callable(accessor) else accessor
-        if not headers:
-            continue
-        return {
-            str(key).lower(): ",".join(str(value_part) for value_part in value) if isinstance(value, list) else str(value)
-            for key, value in dict(headers).items()
-        }
-    return {}
-
-
-def _ctx_request_url(ctx: Any) -> str:
-    accessor = getattr(ctx, "RequestURL", None)
-    if accessor is None:
-        return ""
-    request_url = accessor() if callable(accessor) else accessor
-    return str(request_url).strip() if request_url else ""
-
-
-def _parse_payload(raw_text: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    payload: dict[str, Any] = {}
-    message_body: dict[str, Any] = {}
-
+def _json_object(text: Any) -> Optional[dict[str, Any]]:
+    """The JSON object in text; None when text is not one."""
     try:
-        parsed = json.loads(raw_text)
-    except json.JSONDecodeError:
-        return payload, message_body
-    if not isinstance(parsed, dict):
-        return payload, message_body
-    payload = parsed
-
-    body = payload.get("body")
-    if isinstance(body, str):
-        try:
-            decoded = json.loads(body)
-            if isinstance(decoded, dict):
-                message_body = decoded
-        except json.JSONDecodeError:
-            message_body = {}
-    elif isinstance(body, dict):
-        message_body = body
-
-    return payload, message_body
+        parsed = json.loads(text)
+    except (TypeError, json.JSONDecodeError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 def _pick(*values: Any) -> str:
@@ -414,17 +375,11 @@ def _drop_unresolved_variables(text: str) -> str:
     return "\n".join(lines)
 
 
-def _sequence_id(raw_text: str) -> str:
+def _sequence_id(payload: dict[str, Any]) -> str:
     """ntfy sequence ID for an OCI alarm or event, or "" when the payload has no identity.
 
     ntfy accepts [-_A-Za-z0-9]{1,64} (server.go sequenceIDRegex), so the identity is hashed.
     """
-    try:
-        payload = json.loads(raw_text) if raw_text else {}
-    except json.JSONDecodeError:
-        return ""
-    if not isinstance(payload, dict):
-        return ""
     event_id = _pick(payload.get("eventID"))
     dedupe_key = _pick(payload.get("dedupeKey"), payload.get("dedupekey"))
     millis = payload.get("timestampEpochMillis")
@@ -537,11 +492,12 @@ def _publish_body(
     return json.dumps(body, ensure_ascii=False).encode("utf-8")
 
 
-def _verify_bearer_token(headers: dict[str, str], expected_token: str) -> None:
-    authorization = headers.get("authorization", "").strip()
-    if not authorization.lower().startswith("bearer "):
+def _verify_bearer_token(headers: dict[str, Any], expected_token: str) -> None:
+    authorization = headers.get("authorization")
+    # The FDK gives a repeated header as a list.
+    if not isinstance(authorization, str) or not authorization.strip().lower().startswith("bearer "):
         raise RelayAuthError("missing bearer authorization header")
-    provided = authorization.split(" ", 1)[1].strip()
+    provided = authorization.strip().split(" ", 1)[1].strip()
     if not hmac.compare_digest(provided, expected_token):
         raise RelayAuthError("invalid bearer token")
 
@@ -554,50 +510,7 @@ def _redact(text: str, secret_values: list[str]) -> str:
 
 
 
-def _coerce_int(value: Any) -> int:
-    if isinstance(value, bool):
-        return int(value)
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        try:
-            return int(value.strip())
-        except ValueError:
-            return 0
-    return 0
-
-
-def _field_value(item: Any, *names: str) -> Any:
-    for name in names:
-        dict_keys = {name, name.replace("_", "-")}
-        if isinstance(item, dict):
-            for dict_key in dict_keys:
-                if dict_key in item:
-                    return item[dict_key]
-            continue
-        for attr_name in {name, name.replace("-", "_")}:
-            if hasattr(item, attr_name):
-                return getattr(item, attr_name)
-    return None
-
-
-def _oci_items(result: Any) -> list[Any]:
-    data = getattr(result, "data", None)
-    if isinstance(data, list):
-        return data
-    items = getattr(data, "items", None)
-    if isinstance(items, list):
-        return items
-    return []
-
-
-def _is_osmh_event(raw_text: str) -> bool:
-    try:
-        payload = json.loads(raw_text) if raw_text else {}
-    except json.JSONDecodeError:
-        return False
-    if not isinstance(payload, dict):
-        return False
+def _is_osmh_event(payload: dict[str, Any]) -> bool:
     event_type = _pick(payload.get("eventType"))
     source = _pick(payload.get("source"))
     return source.lower() == "osmh" or event_type.startswith("com.oraclecloud.osmh.")
@@ -623,38 +536,31 @@ def _osmh_event_label(event_type: str) -> str:
     return _strip_prefix(event_type, "com.oraclecloud.osmh.") or _t("OSMH event")
 
 
-def _get_osmh_managed_instance_summary(managed_instance_id: str) -> dict[str, Any]:
-    signer = oci.auth.signers.get_resource_principals_signer()
-    client = oci.os_management_hub.ManagedInstanceClient(config={}, signer=signer, timeout=OCI_CLIENT_TIMEOUT)
+def _get_osmh_managed_instance_summary(managed_instance_id: str, client_options: dict[str, Any]) -> dict[str, Any]:
+    client = oci.os_management_hub.ManagedInstanceClient(**client_options)
     managed_instance = client.get_managed_instance(managed_instance_id=managed_instance_id).data
 
     summary = {
-        "display_name": _pick(str(_field_value(managed_instance, "display_name") or "")),
-        "updates_available": _coerce_int(_field_value(managed_instance, "updates_available")),
-        "security_updates_available": _coerce_int(_field_value(managed_instance, "security_updates_available")),
-        "bug_updates_available": _coerce_int(_field_value(managed_instance, "bug_updates_available")),
-        "enhancement_updates_available": _coerce_int(_field_value(managed_instance, "enhancement_updates_available")),
-        "other_updates_available": _coerce_int(_field_value(managed_instance, "other_updates_available")),
-        "reboot_required": bool(_field_value(managed_instance, "is_reboot_required")),
-        "os_name": _pick(str(_field_value(managed_instance, "os_name") or "")),
-        "os_version": _pick(str(_field_value(managed_instance, "os_version") or "")),
+        "display_name": _pick(managed_instance.display_name),
+        "updates_available": managed_instance.updates_available or 0,
+        "security_updates_available": managed_instance.security_updates_available or 0,
+        "bug_updates_available": managed_instance.bug_updates_available or 0,
+        "enhancement_updates_available": managed_instance.enhancement_updates_available or 0,
+        "other_updates_available": managed_instance.other_updates_available or 0,
+        "reboot_required": bool(managed_instance.is_reboot_required),
+        "os_name": _pick(managed_instance.os_name),
+        "os_version": _pick(managed_instance.os_version),
     }
 
     if summary["security_updates_available"] > 0:
         try:
-            security_errata = []
-            for item in _oci_items(
-                client.list_managed_instance_errata(
-                    managed_instance_id=managed_instance_id,
-                    classification_type=["SECURITY"],
-                    limit=2,
-                    sort_by="name",
-                )
-            ):
-                advisory_name = _pick(str(_field_value(item, "name") or ""))
-                if advisory_name:
-                    security_errata.append(advisory_name)
-            summary["security_errata"] = security_errata
+            errata = client.list_managed_instance_errata(
+                managed_instance_id=managed_instance_id,
+                classification_type=["SECURITY"],
+                limit=2,
+                sort_by="name",
+            ).data.items
+            summary["security_errata"] = [erratum.name for erratum in errata if erratum.name]
         except Exception as exc:  # noqa: BLE001
             _log_json(
                 logging.WARNING,
@@ -673,12 +579,8 @@ def _get_osmh_managed_instance_summary(managed_instance_id: str) -> dict[str, An
         if summary["security_updates_available"] > 0:
             package_kwargs["classification_type"] = ["SECURITY"]
         try:
-            package_examples = []
-            for item in _oci_items(client.list_managed_instance_updatable_packages(**package_kwargs)):
-                package_name = _pick(str(_field_value(item, "name") or ""))
-                if package_name:
-                    package_examples.append(package_name)
-            summary["package_examples"] = package_examples
+            packages = client.list_managed_instance_updatable_packages(**package_kwargs).data.items
+            summary["package_examples"] = [package.name for package in packages if package.name]
         except Exception as exc:  # noqa: BLE001
             _log_json(
                 logging.WARNING,
@@ -691,11 +593,7 @@ def _get_osmh_managed_instance_summary(managed_instance_id: str) -> dict[str, An
     return summary
 
 
-def _format_osmh_message(raw_text: str) -> NotificationMessage:
-    payload = json.loads(raw_text) if raw_text else {}
-    if not isinstance(payload, dict):
-        raise RuntimeError("unexpected OSMH event payload")
-
+def _format_osmh_message(payload: dict[str, Any], client_options: dict[str, Any]) -> NotificationMessage:
     event_type = _pick(payload.get("eventType"))
     event_label = _osmh_event_label(event_type)
     event_time = _pick(payload.get("eventTime"), payload.get("time"))
@@ -706,7 +604,7 @@ def _format_osmh_message(raw_text: str) -> NotificationMessage:
     summary: dict[str, Any] = {}
     if resource_id:
         try:
-            summary = _get_osmh_managed_instance_summary(resource_id)
+            summary = _get_osmh_managed_instance_summary(resource_id, client_options)
         except Exception as exc:  # noqa: BLE001
             _log_json(
                 logging.WARNING,
@@ -719,14 +617,14 @@ def _format_osmh_message(raw_text: str) -> NotificationMessage:
 
     instance_name = _pick(summary.get("display_name"), resource_name, resource_id)
 
-    total_updates = _coerce_int(summary.get("updates_available"))
-    security_updates = _coerce_int(summary.get("security_updates_available"))
-    bug_updates = _coerce_int(summary.get("bug_updates_available"))
-    enhancement_updates = _coerce_int(summary.get("enhancement_updates_available"))
-    other_updates = _coerce_int(summary.get("other_updates_available"))
+    total_updates = summary.get("updates_available", 0)
+    security_updates = summary.get("security_updates_available", 0)
+    bug_updates = summary.get("bug_updates_available", 0)
+    enhancement_updates = summary.get("enhancement_updates_available", 0)
+    other_updates = summary.get("other_updates_available", 0)
 
-    os_name = _pick(str(summary.get("os_name") or ""))
-    os_version = _pick(str(summary.get("os_version") or ""))
+    os_name = _pick(summary.get("os_name"))
+    os_version = _pick(summary.get("os_version"))
     lines = []
     if summary:
         update_parts = [_t("{count} total").format(count=total_updates), _t("{count} security").format(count=security_updates)]
@@ -749,13 +647,13 @@ def _format_osmh_message(raw_text: str) -> NotificationMessage:
     ))
 
     if summary:
-        security_errata = summary.get("security_errata") if isinstance(summary.get("security_errata"), list) else []
+        security_errata = summary.get("security_errata", [])
         if security_errata:
-            lines.append(_field("security_errata", _t(", ").join(str(item) for item in security_errata[:2])))
+            lines.append(_field("security_errata", _t(", ").join(security_errata)))
 
-        package_examples = summary.get("package_examples") if isinstance(summary.get("package_examples"), list) else []
+        package_examples = summary.get("package_examples", [])
         if package_examples:
-            lines.append(_field("package_examples", _t(", ").join(str(item) for item in package_examples[:3])))
+            lines.append(_field("package_examples", _t(", ").join(package_examples)))
     elif resource_id:
         lines.append(_field("resource_id", resource_id))
 
@@ -784,25 +682,15 @@ def _format_osmh_message(raw_text: str) -> NotificationMessage:
     return display_title, "\n".join(lines).strip(), tag, priority, ""
 
 
-def _is_cloud_guard_event(raw_text: str) -> bool:
-    try:
-        payload = json.loads(raw_text) if raw_text else {}
-    except json.JSONDecodeError:
-        return False
-    if not isinstance(payload, dict):
-        return False
+def _is_cloud_guard_event(payload: dict[str, Any]) -> bool:
     return _pick(payload.get("eventType")).startswith("com.oraclecloud.cloudguard.")
 
 
-def _format_cloud_guard_message(raw_text: str) -> NotificationMessage:
+def _format_cloud_guard_message(payload: dict[str, Any]) -> NotificationMessage:
     # Field layout follows Oracle's Cloud Guard event reference
     # (https://docs.oracle.com/iaas/cloud-guard/using/export-notifs-config.htm):
     # data.resourceName is the problem name, data.resourceId the problem OCID,
     # and data.additionalDetails carries the risk level and affected resource.
-    payload = json.loads(raw_text) if raw_text else {}
-    if not isinstance(payload, dict):
-        raise RuntimeError("unexpected Cloud Guard event payload")
-
     event_type = _pick(payload.get("eventType"))
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
     details = data.get("additionalDetails") if isinstance(data.get("additionalDetails"), dict) else {}
@@ -865,8 +753,9 @@ def _object_scope(labels: dict[str, Any]) -> str:
     return "/".join(scope_parts)
 
 
-def _format_message(raw_text: str) -> NotificationMessage:
-    payload, body = _parse_payload(raw_text)
+def _format_message(payload: dict[str, Any], raw_text: str = "") -> NotificationMessage:
+    nested = payload.get("body")
+    body = nested if isinstance(nested, dict) else _json_object(nested) or {}
 
     title = _pick(
         _drop_unresolved_variables(_pick(payload.get("title"))),
@@ -976,9 +865,8 @@ def _merged(fallback: Any, preferred: Any) -> dict[str, Any]:
     return merged
 
 
-def _format_alertmanager_message(raw_text: str) -> NotificationMessage:
-    payload = json.loads(raw_text) if raw_text else {}
-    if not isinstance(payload, dict):
+def _format_alertmanager_message(payload: Optional[dict[str, Any]]) -> NotificationMessage:
+    if payload is None:
         raise RuntimeError("unexpected Alertmanager webhook payload")
 
     alerts = [item for item in payload.get("alerts", []) if isinstance(item, dict)]
@@ -1049,9 +937,8 @@ def _format_alertmanager_message(raw_text: str) -> NotificationMessage:
     return display_title, "\n".join(lines).strip(), tag, _priority_for_tag(tag, resolved=status == "resolved"), click
 
 
-def _format_hcp_message(raw_text: str) -> NotificationMessage:
-    payload = json.loads(raw_text) if raw_text else {}
-    if not isinstance(payload, dict):
+def _format_hcp_message(payload: Optional[dict[str, Any]], raw_text: str = "") -> NotificationMessage:
+    if payload is None:
         raise RuntimeError("unexpected HCP Terraform webhook payload")
 
     notification = _first_notification(payload)
@@ -1074,8 +961,10 @@ def _format_hcp_message(raw_text: str) -> NotificationMessage:
         _pick_path(payload, ("message",), ("run_message",), ("run", "message")),
         _pick_path(notification, ("message",)),
     )
-    organization = _pick_path(payload, ("organization_name",), ("organization", "name"))
-    workspace = _pick_path(payload, ("workspace_name",), ("workspace", "name"))
+    # Workspace events, such as assessment:drifted, carry both names in details
+    # (https://developer.hashicorp.com/terraform/cloud-docs/api-docs/notification-configurations/workspace#workspace-notification-payload).
+    organization = _pick_path(payload, ("organization_name",), ("organization", "name"), ("details", "organization_name"))
+    workspace = _pick_path(payload, ("workspace_name",), ("workspace", "name"), ("details", "workspace_name"))
     run_url = _pick_path(payload, ("run_url",), ("run", "url"))
     run_id = _pick_path(payload, ("run_id",), ("run", "id"))
     branch = _pick_path(payload, ("vcs_branch_name",), ("run", "vcs_branch_name"), ("vcs", "branch"))
@@ -1165,19 +1054,32 @@ def handler(ctx, data: Optional[io.BytesIO] = None):
         vault_id = _require_env("OCI_VAULT_ID")
         topic_secret_name = _require_env("NTFY_TOPIC_SECRET_NAME")
         token_secret_name = _require_env("NTFY_TOKEN_SECRET_NAME")
-        headers = _ctx_headers(ctx)
-        request_url = _ctx_request_url(ctx)
+        # HTTPHeaders holds the caller's headers, with lowercase names, on API Gateway
+        # invocations and is empty otherwise.
+        headers = ctx.HTTPHeaders()
+        request_url = ctx.RequestURL()
 
         stage = "parse_payload"
         raw_body = data.getvalue() if data else b""
         raw_text = raw_body.decode("utf-8").strip()
+        payload = _json_object(raw_text) if raw_text else {}
+        if payload is None and not request_url:
+            # OCI Notifications can deliver any text; it is shown as it came.
+            payload = {}
         stage = "read_topic_secret"
-        topic = _get_secret_value(vault_id, topic_secret_name)
+        client_options = _oci_client_options()
+        secrets_client = oci.secrets.SecretsClient(**client_options)
+        topic = _get_secret_value(secrets_client, vault_id, topic_secret_name)
         stage = "read_token_secret"
-        token = _get_secret_value(vault_id, token_secret_name)
+        token = _get_secret_value(secrets_client, vault_id, token_secret_name)
         stage = "read_cloudflare_access_secrets"
-        cf_access_client_id = _get_optional_secret_value(vault_id, "NTFY_CLOUDFLARE_ACCESS_CLIENT_ID_SECRET_NAME")
+        cf_access_client_id = _get_optional_secret_value(
+            secrets_client,
+            vault_id,
+            "NTFY_CLOUDFLARE_ACCESS_CLIENT_ID_SECRET_NAME",
+        )
         cf_access_client_secret = _get_optional_secret_value(
+            secrets_client,
             vault_id,
             "NTFY_CLOUDFLARE_ACCESS_CLIENT_SECRET_SECRET_NAME",
         )
@@ -1190,36 +1092,37 @@ def handler(ctx, data: Optional[io.BytesIO] = None):
         if request_url and not via_alertmanager_route:
             stage = "verify_hcp_terraform_signature"
             hcp_secret_name = _require_env("HCP_TERRAFORM_NOTIFICATION_SECRET_NAME")
-            hcp_token = _get_secret_value(vault_id, hcp_secret_name)
-            signature = headers.get("x-tfe-notification-signature", "").strip()
-            if not signature:
-                raise RelayAuthError("missing HCP Terraform notification signature header")
+            hcp_token = _get_secret_value(secrets_client, vault_id, hcp_secret_name)
+            signature = headers.get("x-tfe-notification-signature")
+            # The FDK gives a repeated header as a list.
+            if not isinstance(signature, str):
+                raise RelayAuthError("missing or repeated HCP Terraform notification signature header")
             _verify_hcp_signature(raw_body, signature, hcp_token)
             stage = "format_hcp_terraform_message"
-            title, message, tag, priority, click = _format_hcp_message(raw_text)
+            title, message, tag, priority, click = _format_hcp_message(payload, raw_text)
         elif via_alertmanager_route:
             stage = "verify_alertmanager_bearer_token"
             alertmanager_secret_name = _require_env("ALERTMANAGER_WEBHOOK_TOKEN_SECRET_NAME")
-            alertmanager_token = _get_secret_value(vault_id, alertmanager_secret_name)
+            alertmanager_token = _get_secret_value(secrets_client, vault_id, alertmanager_secret_name)
             _verify_bearer_token(headers, alertmanager_token)
             stage = "format_alertmanager_message"
-            title, message, tag, priority, click = _format_alertmanager_message(raw_text)
-        elif _is_osmh_event(raw_text):
+            title, message, tag, priority, click = _format_alertmanager_message(payload)
+        elif _is_osmh_event(payload):
             stage = "format_osmh_message"
-            title, message, tag, priority, click = _format_osmh_message(raw_text)
-        elif _is_cloud_guard_event(raw_text):
+            title, message, tag, priority, click = _format_osmh_message(payload, client_options)
+        elif _is_cloud_guard_event(payload):
             stage = "format_cloud_guard_message"
-            title, message, tag, priority, click = _format_cloud_guard_message(raw_text)
+            title, message, tag, priority, click = _format_cloud_guard_message(payload)
         else:
             stage = "format_message"
-            title, message, tag, priority, click = _format_message(raw_text)
+            title, message, tag, priority, click = _format_message(payload, raw_text)
         # The formatter names the notification source in the logs, so per-source
         # counts do not depend on the title wording.
         formatter = stage
         _log_json(logging.DEBUG, "prepared ntfy relay payload", stage=stage, formatter=formatter, title=title, tag=tag, priority=priority, click=click)
 
         # Only OCI Notifications redelivers; gateway callers get no sequence ID.
-        sequence_id = "" if request_url else _sequence_id(raw_text)
+        sequence_id = "" if request_url else _sequence_id(payload)
         ntfy_url = f"https://{ntfy_host}/"
         credentials = _credential_headers(token, cf_access_client_id, cf_access_client_secret)
         if sequence_id:
