@@ -114,6 +114,25 @@ Body:   <human-readable explanation>
   a cold start into platform provisioning, Python start-up and imports, and the
   handler itself.
 
+### Message language
+
+`NTFY_LANGUAGE=zh-Hans` shows the words the relay itself adds in Simplified
+Chinese: the state word in the title, field names, and fixed sentences.
+
+```text
+CRITICAL · <what is affected>       紧急 · <what is affected>
+source: OCI Alarm · state: FIRING   来源: OCI Alarm · 状态: FIRING
+```
+
+- Text from the notification stays as the source sent it: alarm titles and
+  bodies, resource names, severities, states and run statuses. Logs stay in
+  English, except that a logged title is the title that was sent.
+- Tags, priorities, the click URL and the duplicate check do not depend on it.
+- `LANG` and `LC_ALL` have no effect.
+
+To add a language, add its [BCP 47](https://www.rfc-editor.org/rfc/rfc5646) tag
+to `TRANSLATIONS` in `func.py`. The tests fail when a text is missing or unused.
+
 ## Security model
 
 - A request that reaches the function through API Gateway (the Fn FDK sees
@@ -142,6 +161,7 @@ Function configuration keys:
 | `NTFY_CLOUDFLARE_ACCESS_CLIENT_ID_SECRET_NAME`, `NTFY_CLOUDFLARE_ACCESS_CLIENT_SECRET_SECRET_NAME` | optional, together | Vault secrets for a Cloudflare Access service token in front of ntfy. |
 | `LOG_LEVEL` | optional | `INFO` (default) or `DEBUG`. |
 | `TZ` | optional | IANA time zone for times in message bodies, for example `Asia/Tokyo`; times show the zone abbreviation. Unset or unknown means UTC. Zone data comes from the pinned `tzdata` package when the image has none. |
+| `NTFY_LANGUAGE` | optional | Language of the words the relay adds to a message: `en` (default) or `zh-Hans`. Unknown means English. See [Message language](#message-language). |
 
 ## Deploy
 
