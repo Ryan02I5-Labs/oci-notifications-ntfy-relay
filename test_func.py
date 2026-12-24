@@ -625,6 +625,11 @@ class FormatMessageTests(unittest.TestCase):
         self.assertEqual(drop("no variables | here"), "no variables | here")
         self.assertEqual(drop("query: a || b | {{metricValues}}"), "query: a || b")
 
+    def test_drop_unresolved_variables_removes_leftover_full_width_punctuation(self):
+        drop = func._drop_unresolved_variables
+        self.assertEqual(drop("触发条件：X > 0 | {{{metricValues}}} | {{timestamp}}。"), "触发条件：X > 0")
+        self.assertEqual(drop("{{metricValues}}。"), "")
+
     def test_drop_unresolved_variables_removes_triple_brace_form(self):
         # {{{variable}}} turns off HTML escaping in OCI alarm messages; none of its braces may remain.
         drop = func._drop_unresolved_variables
