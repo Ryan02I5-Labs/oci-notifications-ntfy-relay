@@ -192,7 +192,7 @@ multi-architecture (`linux/amd64`, `linux/arm64`), so they work for
 capacity; every structured log line carries an `architecture` field
 (`x86_64` or `aarch64`) so you can confirm the function runs on both, as
 [Oracle recommends](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsspecifyingcomputearchitectures.htm).
-CI builds and imports the function on a native `ubuntu-24.04` and
+CI runs the unit tests inside the image on a native `ubuntu-24.04` and
 `ubuntu-24.04-arm` runner, and the release workflow runs the pushed digest on
 both before attesting it, so an attested release has started on both
 architectures. To check the OCI Functions runtime itself, create the same
@@ -202,8 +202,8 @@ Verify the release image, then copy it by digest:
 
 ```bash
 IMAGE=ghcr.io/ryan02i5-labs/oci-notifications-ntfy-relay
-DIGEST=sha256:...   # from the summary of the release workflow run
 TAG=v1.0.0
+DIGEST="$(docker buildx imagetools inspect "${IMAGE}:${TAG#v}" --format '{{.Manifest.Digest}}')"
 
 gh attestation verify "oci://${IMAGE}@${DIGEST}" \
   --repo Ryan02I5-Labs/oci-notifications-ntfy-relay \
@@ -291,7 +291,7 @@ Deploy by digest, not by tag.
 ## Development
 
 ```bash
-python3 -m unittest discover -s . -p 'test_func.py' -v
+docker build --target test .   # unit tests, inside the image
 docker buildx build --platform linux/amd64,linux/arm64 .
 ```
 

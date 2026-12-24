@@ -62,8 +62,7 @@ Every new feature and every bug fix must add or update tests in
 request:
 
 ```bash
-python3 -m pip install --require-hashes -r requirements.txt  # in a virtual environment
-python3 -m unittest discover -s . -p 'test_func.py' -v
+docker build --target test .
 ```
 
 ## Releases
