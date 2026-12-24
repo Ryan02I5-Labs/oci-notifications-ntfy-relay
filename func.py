@@ -70,6 +70,9 @@ RUNTIME_ARCHITECTURE = platform.machine()
 # consumer to de-duplicate on "a combination of dedupekey and
 # timestampEpochMillis" for alarms and on "eventID" for events
 # (https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationbestpractices.htm).
+# Oracle's message examples spell the key "dedupeKey"
+# (https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-examples.htm),
+# its parameter reference "dedupekey"; the relay accepts both.
 # The relay turns that identity into an ntfy sequence ID and skips a delivery
 # whose sequence ID is already in the topic's message cache. The window covers
 # Notifications' default two-hour retry duration
@@ -146,7 +149,7 @@ TRANSLATIONS = {
         "INFO": "提示",
         "PENDING": "待处理",
         "NOTICE": "通知",
-        "RESET": "数据中断",
+        "RESET": "已结束（无数据）",
         "OCI notification": "OCI 通知",
         "Alertmanager event": "Alertmanager 事件",
         "HCP Terraform notification": "HCP Terraform 通知",
@@ -439,7 +442,7 @@ def _sequence_id(raw_text: str) -> str:
     if not isinstance(payload, dict):
         return ""
     event_id = _pick(payload.get("eventID"))
-    dedupe_key = _pick(payload.get("dedupekey"))
+    dedupe_key = _pick(payload.get("dedupeKey"), payload.get("dedupekey"))
     millis = payload.get("timestampEpochMillis")
     if isinstance(millis, bool) or not isinstance(millis, (int, str)):
         millis = ""
@@ -936,8 +939,9 @@ def _format_message(raw_text: str) -> NotificationMessage:
         tag = "white_check_mark"
         resolved = True
     elif normalized_state == ALARM_RESET_TYPE:
-        # RESET means the firing metric stream went missing; Oracle asks to
-        # check the resource, so keep it a warning rather than a recovery.
+        # RESET means the alarm is back to OK because the firing metric stream
+        # went missing; Oracle asks to check the resource. Publish it at ntfy's
+        # default priority: below a firing alarm, but not silent like a recovery.
         tag = "warning"
     elif severity.upper() in {"CRITICAL", "ERROR"}:
         tag = "rotating_light"
@@ -948,7 +952,8 @@ def _format_message(raw_text: str) -> NotificationMessage:
     # missing), so the title says so instead of a severity word.
     state_word = _t("RESET") if normalized_state == ALARM_RESET_TYPE else _state_word(tag)
     display_title, header_title = _titles(state_word, title, "OCI Alarm")
-    return display_title, header_title, "\n".join(lines).strip(), tag, _priority_for_tag(tag, resolved=resolved), click
+    priority = "3" if normalized_state == ALARM_RESET_TYPE else _priority_for_tag(tag, resolved=resolved)
+    return display_title, header_title, "\n".join(lines).strip(), tag, priority, click
 
 
 

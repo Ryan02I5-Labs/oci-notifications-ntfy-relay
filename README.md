@@ -44,7 +44,7 @@ OCI Notifications delivers each message
 and retries when the function does not answer in time, for example during a
 cold start, so one alarm can invoke the function twice. Following Oracle's
 [duplicate-processing guidance](https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationbestpractices.htm),
-the relay derives an identity from `dedupekey` + `timestampEpochMillis` (+ `type`)
+the relay derives an identity from `dedupeKey` + `timestampEpochMillis` (+ `type`)
 for alarms and from `eventID` for events, and publishes it as the ntfy
 [sequence ID](https://docs.ntfy.sh/publish/) (`X-Sequence-ID`, hashed to fit
 ntfy's `[-_A-Za-z0-9]{1,64}`). Before publishing, it polls the topic's cached
@@ -88,7 +88,9 @@ Body:   <human-readable explanation>
 ```
 
 - `STATE` is `CRITICAL`, `WARNING`, `PENDING`, `INFO` or `RESOLVED`, derived from the
-  same tag that sets the priority. An OCI alarm in `RESET` says `RESET`.
+  same tag that sets the priority. An OCI alarm in `RESET` says `RESET` and is
+  published at the default priority 3: the alarm ended because its metric data
+  stopped, so it ranks below a firing alarm but is not silent like a recovery.
   ntfy shows the tag's emoji in front of the title, so titles carry none.
 - An HCP Terraform title puts the reason before the workspace, because a phone
   cuts long titles at the end: `WARNING · Run Needs Attention · <workspace>`.
