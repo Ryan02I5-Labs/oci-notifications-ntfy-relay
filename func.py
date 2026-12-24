@@ -9,7 +9,6 @@ import platform
 import re
 from datetime import datetime, timezone, tzinfo
 from typing import Any, Optional
-from urllib.parse import urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import oci
@@ -46,7 +45,6 @@ OCI_CLIENT_TIMEOUT = (5, 10)
 OCI_RETRY_STRATEGY = oci.retry.RetryStrategyBuilder(
     max_attempts=3, total_elapsed_time_seconds=5, retry_max_wait_between_calls_seconds=2
 ).get_retry_strategy()
-ALERTMANAGER_ROUTE_SUFFIX = "/alertmanager"
 # Alarm message types from Oracle's Alarm Message Format reference
 # (https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-format.htm).
 ALARM_RESOLVED_TYPES = {"OK", "FIRING_TO_OK"}
@@ -131,7 +129,6 @@ TRANSLATIONS = {
         "NOTICE": "通知",
         "RESET": "已结束（无数据）",
         "OCI notification": "OCI 通知",
-        "Alertmanager event": "Alertmanager 事件",
         "HCP Terraform notification": "HCP Terraform 通知",
         "notification": "通知",
         # Punctuation: Chinese text uses full-width marks
@@ -159,15 +156,7 @@ TRANSLATIONS = {
         "The alarm has recovered. Its text from when it fired:": "告警已恢复。以下是触发时的内容：",
         "The metric stopped reporting, so the alarm ended without a confirmed recovery. Check that the resource is healthy. Its text from when it fired:":
             "指标不再上报，告警自动结束，不代表问题已解决。请确认资源是否正常。以下是触发时的内容：",
-        # OCI Alarm and Alertmanager
         "alarm_url": "查看告警",
-        "alert": "告警",
-        "alerts": "告警数量",
-        "started": "首次触发",
-        "ended": "恢复时间",
-        "runbook": "运行手册",
-        "graph": "查看图表",
-        "FIRING": "触发中",
         # OCI OS Management Hub
         "OSMH event": "OSMH 事件",
         "Refresh software inventory": "刷新软件清单",
@@ -215,10 +204,7 @@ TRANSLATIONS = {
         "organization": "组织",
         "workspace": "工作区",
         "notification_configuration_id": "通知配置 ID",
-        "branch": "分支",
-        "commit": "提交",
         "run_id": "运行 ID",
-        "pull_request": "拉取请求",
         "run_url": "查看运行",
         "HCP Terraform notification verification": "HCP Terraform 测试通知",
         "verification request": "测试请求",
@@ -250,36 +236,19 @@ def _t(text: str) -> str:
     return TRANSLATIONS.get(MESSAGE_LANGUAGE, {}).get(text, text)
 
 
-def _parse_time(value: str) -> Optional[datetime]:
-    """Parse an ISO 8601 time; None when it does not parse or is Go's zero time."""
-    try:
-        moment = datetime.fromisoformat(value.strip())
-    except (TypeError, ValueError, AttributeError):
-        return None
-    if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=timezone.utc)
-    if moment.year < 1971:
-        # Alertmanager sends 0001-01-01T00:00:00Z for an unset endsAt.
-        return None
-    return moment
-
-
 def _display_time(value: str) -> str:
     """Render an ISO 8601 time in DISPLAY_ZONE, e.g. "2026-11-16 16:43:30 JST".
 
     A value that does not parse is returned unchanged, so an upstream format
-    change never hides the time; Go's zero time and "" render as "".
+    change never hides the time.
     """
-    if not value:
-        return ""
-    moment = _parse_time(value)
-    if moment is None:
-        return "" if value.strip().startswith("0001-01-01") else value
-    return _format_time(moment)
-
-
-def _format_time(moment: datetime) -> str:
-    return moment.astimezone(DISPLAY_ZONE).strftime("%Y-%m-%d %H:%M:%S %Z")
+    try:
+        moment = datetime.fromisoformat(value)
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        return moment.astimezone(DISPLAY_ZONE).strftime("%Y-%m-%d %H:%M:%S %Z")
+    except (ValueError, OverflowError):
+        return value
 
 
 def _require_env(name: str) -> str:
@@ -309,13 +278,6 @@ def _get_secret_value(secrets_client: Any, vault_id: str, secret_name: str) -> s
     return base64.b64decode(content).decode("utf-8").strip()
 
 
-def _get_optional_secret_value(secrets_client: Any, vault_id: str, env_name: str) -> str:
-    secret_name = os.environ.get(env_name, "").strip()
-    if not secret_name:
-        return ""
-    return _get_secret_value(secrets_client, vault_id, secret_name)
-
-
 def _json_object(text: Any) -> Optional[dict[str, Any]]:
     """The JSON object in text; None when text is not one."""
     try:
@@ -332,29 +294,12 @@ def _pick(*values: Any) -> str:
     return ""
 
 
-def _pick_path(payload: dict[str, Any], *paths: tuple[str, ...]) -> str:
-    for path in paths:
-        current: Any = payload
-        for key in path:
-            if not isinstance(current, dict) or key not in current:
-                current = None
-                break
-            current = current[key]
-        if isinstance(current, str) and current.strip():
-            return current.strip()
-    return ""
-
-
 def _first_dict(items: Any) -> dict[str, Any]:
     if isinstance(items, list):
         for item in items:
             if isinstance(item, dict):
                 return item
     return {}
-
-
-def _first_notification(payload: dict[str, Any]) -> dict[str, Any]:
-    return _first_dict(payload.get("notifications"))
 
 
 def _strip_prefix(value: str, prefix: str) -> str:
@@ -462,14 +407,6 @@ def _meta_line(source: str, *fields: tuple[str, str]) -> str:
     return " · ".join(_field(name, value) for name, value in (("source", source), *fields) if value)
 
 
-def _credential_headers(token: str, cf_access_client_id: str, cf_access_client_secret: str) -> dict[str, str]:
-    headers = {"Authorization": f"Bearer {token}"}
-    if cf_access_client_id and cf_access_client_secret:
-        headers["CF-Access-Client-Id"] = cf_access_client_id
-        headers["CF-Access-Client-Secret"] = cf_access_client_secret
-    return headers
-
-
 def _publish_body(
     *, topic: str, title: str, message: str, tag: str, priority: str, click: str, sequence_id: str
 ) -> bytes:
@@ -490,16 +427,6 @@ def _publish_body(
         body["sequence_id"] = sequence_id
     # Not escaped: \uXXXX would double the size of Chinese text.
     return json.dumps(body, ensure_ascii=False).encode("utf-8")
-
-
-def _verify_bearer_token(headers: dict[str, Any], expected_token: str) -> None:
-    authorization = headers.get("authorization")
-    # The FDK gives a repeated header as a list.
-    if not isinstance(authorization, str) or not authorization.strip().lower().startswith("bearer "):
-        raise RelayAuthError("missing bearer authorization header")
-    provided = authorization.strip().split(" ", 1)[1].strip()
-    if not hmac.compare_digest(provided, expected_token):
-        raise RelayAuthError("invalid bearer token")
 
 
 def _redact(text: str, secret_values: list[str]) -> str:
@@ -744,53 +671,23 @@ def _format_cloud_guard_message(payload: dict[str, Any]) -> NotificationMessage:
     return display_title, "\n".join(lines).strip(), tag, _priority_for_tag(tag, resolved=resolved), ""
 
 
-def _object_scope(labels: dict[str, Any]) -> str:
-    scope_parts = [
-        _pick(labels.get("namespace")),
-        _pick(labels.get("pod"), labels.get("persistentvolumeclaim"), labels.get("node"), labels.get("instance")),
-    ]
-    scope_parts = [part for part in scope_parts if part]
-    return "/".join(scope_parts)
-
-
 def _format_message(payload: dict[str, Any], raw_text: str = "") -> NotificationMessage:
-    nested = payload.get("body")
-    body = nested if isinstance(nested, dict) else _json_object(nested) or {}
-
     title = _pick(
         _drop_unresolved_variables(_pick(payload.get("title"))),
-        body.get("alarmDisplayName"),
-        body.get("displayName"),
-        body.get("type"),
         _t("OCI notification"),
     )
-    severity = _pick(body.get("severity"), payload.get("severity"))
-    lifecycle = _pick(
-        body.get("lifecycleState"),
-        body.get("status"),
-        payload.get("type"),
-    )
-    region = _pick(body.get("region"), payload.get("region"))
-    timestamp = _pick(
-        body.get("timestamp"),
-        body.get("eventTime"),
-        payload.get("timestamp"),
-    )
+    severity = _pick(payload.get("severity"))
+    lifecycle = _pick(payload.get("type"))
+    region = _pick(payload.get("region"))
+    timestamp = _pick(payload.get("timestamp"))
     # Raw alarm messages carry a plain-text "body" and an "alarmMetaData" list
     # with the alarm URL and summary.
     alarm_metadata = _first_dict(payload.get("alarmMetaData"))
-    plain_body = payload.get("body") if isinstance(payload.get("body"), str) and not body else ""
     # Clean each candidate before picking, so a body made only of unresolved
     # variables falls through to the next one instead of to the raw payload.
     summary = _pick(*(
-        _drop_unresolved_variables(value) if isinstance(value, str) else value
-        for value in (
-            body.get("body"),
-            body.get("summary"),
-            body.get("message"),
-            plain_body,
-            alarm_metadata.get("alarmSummary"),
-        )
+        _drop_unresolved_variables(_pick(value))
+        for value in (payload.get("body"), alarm_metadata.get("alarmSummary"))
     ))
     click = _pick(alarm_metadata.get("alarmUrl"))
     normalized_state = lifecycle.upper() if lifecycle else "EVENT"
@@ -858,119 +755,23 @@ def _verify_hcp_signature(raw_body: bytes, signature: str, token: str) -> None:
         raise RelayAuthError("invalid HCP Terraform notification signature")
 
 
-def _merged(fallback: Any, preferred: Any) -> dict[str, Any]:
-    merged = dict(fallback) if isinstance(fallback, dict) else {}
-    if isinstance(preferred, dict):
-        merged.update(preferred)
-    return merged
-
-
-def _format_alertmanager_message(payload: Optional[dict[str, Any]]) -> NotificationMessage:
-    if payload is None:
-        raise RuntimeError("unexpected Alertmanager webhook payload")
-
-    alerts = [item for item in payload.get("alerts", []) if isinstance(item, dict)]
-    if not alerts:
-        raise RuntimeError("missing Alertmanager alerts")
-
-    first_alert = alerts[0]
-    # commonLabels / commonAnnotations hold only values shared by every alert
-    # in the group, so fall back to the first alert for anything missing.
-    labels = _merged(first_alert.get("labels"), payload.get("commonLabels"))
-    annotations = _merged(first_alert.get("annotations"), payload.get("commonAnnotations"))
-
-    status = _pick(payload.get("status"), first_alert.get("status"), "firing").lower()
-    severity = _pick(labels.get("severity"), "warning").lower()
-    alertname = _pick(labels.get("alertname"), _t("Alertmanager event"))
-    scope = _object_scope(labels)
-    summary = _pick(annotations.get("summary"))
-    description = _pick(annotations.get("description"))
-    runbook_url = _pick(annotations.get("runbook_url"))
-    generator_url = _pick(first_alert.get("generatorURL"), payload.get("externalURL"))
-    alert_count = str(len(alerts))
-
-    display_title = f"Alertmanager | {_t(status.upper())} | {alertname}"
-    if scope:
-        display_title = f"{display_title} | {scope}"
-
-    lines = [
-        _field("source", "Alertmanager"),
-        _field("status", _t(status.upper())),
-        _field("severity", _t(severity.upper())),
-        _field("alert", alertname),
-    ]
-    if scope:
-        lines.append(_field("object", scope))
-    if alert_count != "1":
-        lines.append(_field("alerts", alert_count))
-    # A group can hold alerts that started at different times: show the earliest
-    # start and, once resolved, the latest end.
-    starts = [m for m in (_parse_time(_pick(a.get("startsAt"))) for a in alerts) if m]
-    if starts:
-        lines.append(_field("started", _format_time(min(starts))))
-    ends = [m for m in (_parse_time(_pick(a.get("endsAt"))) for a in alerts) if m] if status == "resolved" else []
-    if ends:
-        lines.append(_field("ended", _format_time(max(ends))))
-    if summary:
-        lines.append("")
-        lines.append(summary)
-    if description and description != summary:
-        lines.append("")
-        lines.append(description)
-    if runbook_url:
-        lines.append("")
-        lines.append(_field("runbook", runbook_url))
-    elif generator_url:
-        lines.append("")
-        lines.append(_field("graph", generator_url))
-
-    tag = "warning"
-    if status == "resolved":
-        tag = "white_check_mark"
-    elif severity in {"critical", "error"}:
-        tag = "rotating_light"
-
-    # The runbook is the operator's next step and is usually public. generatorURL
-    # comes from Prometheus --web.external-url, which defaults to the in-cluster
-    # address, so a phone cannot open it; keep it only as the fallback.
-    click = runbook_url or generator_url
-    return display_title, "\n".join(lines).strip(), tag, _priority_for_tag(tag, resolved=status == "resolved"), click
-
-
 def _format_hcp_message(payload: Optional[dict[str, Any]], raw_text: str = "") -> NotificationMessage:
     if payload is None:
         raise RuntimeError("unexpected HCP Terraform webhook payload")
 
-    notification = _first_notification(payload)
-    # HCP Terraform puts the run status in notifications[].run_status
-    # (https://developer.hashicorp.com/terraform/cloud-docs/api-docs/notification-configurations/workspace#run-notification-payload).
-    run_status = _pick(
-        _pick_path(notification, ("run_status",)),
-        _pick_path(
-            payload,
-            ("run_status",),
-            ("run", "status"),
-            ("data", "attributes", "status"),
-        ),
-    )
-    trigger = _pick(
-        _pick_path(payload, ("trigger",), ("run", "trigger"), ("notification_trigger",)),
-        _pick_path(notification, ("trigger",)),
-    )
-    run_message = _pick(
-        _pick_path(payload, ("message",), ("run_message",), ("run", "message")),
-        _pick_path(notification, ("message",)),
-    )
-    # Workspace events, such as assessment:drifted, carry both names in details
-    # (https://developer.hashicorp.com/terraform/cloud-docs/api-docs/notification-configurations/workspace#workspace-notification-payload).
-    organization = _pick_path(payload, ("organization_name",), ("organization", "name"), ("details", "organization_name"))
-    workspace = _pick_path(payload, ("workspace_name",), ("workspace", "name"), ("details", "workspace_name"))
-    run_url = _pick_path(payload, ("run_url",), ("run", "url"))
-    run_id = _pick_path(payload, ("run_id",), ("run", "id"))
-    branch = _pick_path(payload, ("vcs_branch_name",), ("run", "vcs_branch_name"), ("vcs", "branch"))
-    commit_sha = _pick_path(payload, ("vcs_commit_sha",), ("run", "vcs_commit_sha"), ("vcs", "commit_sha"))
-    pull_request_url = _pick_path(payload, ("vcs_pull_request_url",), ("run", "vcs_pull_request_url"), ("vcs", "pull_request_url"))
-    notification_configuration_id = _pick_path(payload, ("notification_configuration_id",))
+    # Run notifications describe the event in notifications[]; workspace notifications,
+    # such as assessment:drifted, use trigger, message and details instead
+    # (https://developer.hashicorp.com/terraform/cloud-docs/api-docs/notification-configurations/workspace#notification-payload).
+    notification = _first_dict(payload.get("notifications"))
+    details = payload.get("details") if isinstance(payload.get("details"), dict) else {}
+    run_status = _pick(notification.get("run_status"))
+    trigger = _pick(notification.get("trigger"), payload.get("trigger"))
+    run_message = _pick(payload.get("run_message"), payload.get("message"), notification.get("message"))
+    organization = _pick(payload.get("organization_name"), details.get("organization_name"))
+    workspace = _pick(payload.get("workspace_name"), details.get("workspace_name"))
+    run_url = _pick(payload.get("run_url"))
+    run_id = _pick(payload.get("run_id"))
+    notification_configuration_id = _pick(payload.get("notification_configuration_id"))
 
     if trigger.lower() == "verification":
         verification_target = _pick(
@@ -996,14 +797,11 @@ def _format_hcp_message(payload: Optional[dict[str, Any]], raw_text: str = "") -
         "HCP Terraform",
         ("status", run_status),
         ("trigger", trigger),
-        ("branch", branch),
-        ("commit", commit_sha[:12]),
     )
     lines = [run_message, meta] if run_message else [meta, raw_text[:4000] if raw_text else _t("verification request")]
     for label, value in (
         ("organization", organization),
         ("run_id", run_id),
-        ("pull_request", pull_request_url),
         ("run_url", run_url),
     ):
         if value:
@@ -1034,7 +832,7 @@ def _format_hcp_message(payload: Optional[dict[str, Any]], raw_text: str = "") -
     # notifications[].message is HCP's human-readable reason, such as "Run Canceled"
     # (https://developer.hashicorp.com/terraform/cloud-docs/api-docs/notification-configurations/workspace);
     # run_status is the fallback.
-    reason = _pick(_pick_path(notification, ("message",)), run_status)
+    reason = _pick(notification.get("message"), run_status)
     if tag == "hourglass_flowing_sand":
         # HCP's own wording ("Cost Estimated - Needs Confirmation") names a run stage, not
         # what is wanted; the state word already says it, so keep the workspace visible.
@@ -1072,24 +870,10 @@ def handler(ctx, data: Optional[io.BytesIO] = None):
         topic = _get_secret_value(secrets_client, vault_id, topic_secret_name)
         stage = "read_token_secret"
         token = _get_secret_value(secrets_client, vault_id, token_secret_name)
-        stage = "read_cloudflare_access_secrets"
-        cf_access_client_id = _get_optional_secret_value(
-            secrets_client,
-            vault_id,
-            "NTFY_CLOUDFLARE_ACCESS_CLIENT_ID_SECRET_NAME",
-        )
-        cf_access_client_secret = _get_optional_secret_value(
-            secrets_client,
-            vault_id,
-            "NTFY_CLOUDFLARE_ACCESS_CLIENT_SECRET_SECRET_NAME",
-        )
-        if bool(cf_access_client_id) != bool(cf_access_client_secret):
-            raise RuntimeError("Cloudflare Access client id and secret must be configured together")
         # Only API Gateway sets Fn-Http-Request-Url, so such a request came
-        # from the public internet. Every gateway route must authenticate;
-        # routes other than Alertmanager fail closed on the HCP signature.
-        via_alertmanager_route = bool(request_url) and urlparse(request_url).path.endswith(ALERTMANAGER_ROUTE_SUFFIX)
-        if request_url and not via_alertmanager_route:
+        # from the public internet and must carry a valid HCP Terraform signature,
+        # whatever its route.
+        if request_url:
             stage = "verify_hcp_terraform_signature"
             hcp_secret_name = _require_env("HCP_TERRAFORM_NOTIFICATION_SECRET_NAME")
             hcp_token = _get_secret_value(secrets_client, vault_id, hcp_secret_name)
@@ -1100,13 +884,6 @@ def handler(ctx, data: Optional[io.BytesIO] = None):
             _verify_hcp_signature(raw_body, signature, hcp_token)
             stage = "format_hcp_terraform_message"
             title, message, tag, priority, click = _format_hcp_message(payload, raw_text)
-        elif via_alertmanager_route:
-            stage = "verify_alertmanager_bearer_token"
-            alertmanager_secret_name = _require_env("ALERTMANAGER_WEBHOOK_TOKEN_SECRET_NAME")
-            alertmanager_token = _get_secret_value(secrets_client, vault_id, alertmanager_secret_name)
-            _verify_bearer_token(headers, alertmanager_token)
-            stage = "format_alertmanager_message"
-            title, message, tag, priority, click = _format_alertmanager_message(payload)
         elif _is_osmh_event(payload):
             stage = "format_osmh_message"
             title, message, tag, priority, click = _format_osmh_message(payload, client_options)
@@ -1124,7 +901,7 @@ def handler(ctx, data: Optional[io.BytesIO] = None):
         # Only OCI Notifications redelivers; gateway callers get no sequence ID.
         sequence_id = "" if request_url else _sequence_id(payload)
         ntfy_url = f"https://{ntfy_host}/"
-        credentials = _credential_headers(token, cf_access_client_id, cf_access_client_secret)
+        credentials = {"Authorization": f"Bearer {token}"}
         if sequence_id:
             stage = "check_duplicate"
             try:
@@ -1187,17 +964,7 @@ def handler(ctx, data: Optional[io.BytesIO] = None):
         )
     except Exception as exc:  # noqa: BLE001
         status_code = 401 if isinstance(exc, RelayAuthError) else 500
-        secret_values = [
-            locals().get(name, "")
-            for name in (
-                "topic",
-                "token",
-                "cf_access_client_id",
-                "cf_access_client_secret",
-                "hcp_token",
-                "alertmanager_token",
-            )
-        ]
+        secret_values = [locals().get(name, "") for name in ("topic", "token", "hcp_token")]
         # No traceback: exception text (for example a requests error URL) can
         # carry the topic, so only the redacted message is logged.
         LOGGER.error(

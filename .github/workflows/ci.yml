@@ -24,32 +24,11 @@ defaults:
     shell: bash
 
 jobs:
-  test:
-    name: Unit tests
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    timeout-minutes: 5
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the locked dependencies
-        run: |
-          python3 -m venv "${RUNNER_TEMP}/venv"
-          "${RUNNER_TEMP}/venv/bin/pip" install --require-hashes -r requirements.txt
-
-      - name: Run unit tests
-        run: '"${RUNNER_TEMP}/venv/bin/python" -m unittest discover -s . -p "test_func.py" -v'
-
   smoke:
     # Builds the image and runs the unit tests inside it on a native runner per
     # platform (no QEMU). Oracle makes verifying both architectures the image
     # owner's job ("Specifying the Compute Architecture on Which to Run Functions").
     name: Smoke test image (${{ matrix.platform }})
-    needs: test
     strategy:
       fail-fast: false
       matrix:

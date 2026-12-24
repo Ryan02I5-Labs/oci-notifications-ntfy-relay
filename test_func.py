@@ -106,14 +106,6 @@ class FormatMessageTests(unittest.TestCase):
 
         self.assertTrue(func._is_osmh_event(payload))
 
-    def test_credential_headers_add_cloudflare_access_only_when_configured(self):
-        self.assertEqual(func._credential_headers("token-123", "", ""), {"Authorization": "Bearer token-123"})
-        self.assertEqual(func._credential_headers("token-123", "client-id", "client-secret"), {
-            "Authorization": "Bearer token-123",
-            "CF-Access-Client-Id": "client-id",
-            "CF-Access-Client-Secret": "client-secret",
-        })
-
     @staticmethod
     def _publish_body(**changes):
         fields = {"topic": "t", "title": "紧急 · 磁盘", "message": "m", "tag": "warning", "priority": "4", "click": "", "sequence_id": ""}
@@ -162,58 +154,27 @@ class FormatMessageTests(unittest.TestCase):
         self.assertEqual(priority, "2")
         self.assertEqual(click, "")
 
-    def test_formats_hcp_run_payload_with_run_context(self):
+    def test_hcp_reads_only_documented_fields(self):
         payload = {
             "workspace_name": "example-workspace",
-            "organization_name": "example-org",
-            "trigger": "run:completed",
-            "run_status": "planned_and_finished",
-            "run_id": "run-example",
             "run_url": "https://app.terraform.io/app/example-org/example-workspace/runs/run-example",
-            "run_message": "Manual verification run for ntfy notification wiring",
+            "notifications": [{"trigger": "run:completed", "run_status": "applied"}],
+            "run": {"id": "run-guess", "status": "errored"},
+            "run_status": "errored",
             "vcs_branch_name": "main",
             "vcs_commit_sha": "067da5131047408ebf88a329b8eba5a5b373cf8b",
+            "vcs_pull_request_url": "https://github.com/example/example/pull/1",
         }
         title, message, tag, priority, click = func._format_hcp_message(payload)
 
         # No notifications[].message in this payload, so the run status is the reason.
-        self.assertEqual(title, "COMPLETED · planned_and_finished · example-workspace")
-        self.assertEqual(message.splitlines()[:2], [
-            "Manual verification run for ntfy notification wiring",
-            (
-                "source: HCP Terraform · status: planned_and_finished · trigger: run:completed"
-                " · branch: main · commit: 067da5131047"
-            ),
+        self.assertEqual(title, "COMPLETED · applied · example-workspace")
+        self.assertEqual(message.splitlines(), [
+            "source: HCP Terraform · status: applied · trigger: run:completed",
+            "verification request",
+            f"run_url: {payload['run_url']}",
         ])
-        self.assertIn("run_url: https://app.terraform.io/app/example-org/example-workspace/runs/run-example", message)
-        self.assertEqual(tag, "white_check_mark")
-        self.assertEqual(priority, "2")
-        self.assertEqual(
-            click,
-            "https://app.terraform.io/app/example-org/example-workspace/runs/run-example",
-        )
-
-    def test_formats_oci_notification_without_regression(self):
-        payload = {
-            "title": "example | server | Backup Freshness",
-            "body": json.dumps(
-                {
-                    "severity": "CRITICAL",
-                    "status": "FIRING",
-                    "timestamp": "2026-05-19T19:00:00+09:00",
-                    "body": "backup freshness alert",
-                }
-            ),
-        }
-        title, message, tag, priority, click = func._format_message(payload)
-
-        self.assertEqual(title, "CRITICAL · example | server | Backup Freshness")
-        lines = message.splitlines()
-        self.assertEqual(lines[0], "backup freshness alert")
-        self.assertTrue(lines[1].startswith("source: OCI Alarm · state: FIRING · time: "))
-        self.assertEqual(tag, "rotating_light")
-        self.assertEqual(priority, "5")
-        self.assertEqual(click, "")
+        self.assertEqual((tag, priority, click), ("white_check_mark", "2", payload["run_url"]))
 
     def test_formats_osmh_refresh_event_with_managed_instance_summary(self):
         payload = {
@@ -454,72 +415,6 @@ class FormatMessageTests(unittest.TestCase):
         self.assertNotIn("package_examples", summary)
         self.assertEqual(log_json.call_count, 2)
 
-    def test_formats_alertmanager_payload_compactly(self):
-        payload = {
-            "receiver": "ntfy",
-            "status": "firing",
-            "commonLabels": {
-                "alertname": "KubePodCrashLooping",
-                "namespace": "monitoring",
-                "pod": "loki-0",
-                "severity": "warning",
-            },
-            "commonAnnotations": {
-                "summary": "Pod is crash looping.",
-                "description": "Pod monitoring/loki-0 is in waiting state (reason: CrashLoopBackOff)",
-                "runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepodcrashlooping",
-            },
-            "alerts": [
-                {
-                    "status": "firing",
-                    "labels": {
-                        "alertname": "KubePodCrashLooping",
-                        "namespace": "monitoring",
-                        "pod": "loki-0",
-                        "severity": "warning",
-                    },
-                    "annotations": {
-                        "summary": "Pod is crash looping.",
-                        "description": "Pod monitoring/loki-0 is in waiting state (reason: CrashLoopBackOff)",
-                        "runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepodcrashlooping",
-                    },
-                    "generatorURL": "http://kps-prometheus.monitoring:9090/graph?g0.expr=test",
-                }
-            ],
-        }
-
-        title, message, tag, priority, click = func._format_alertmanager_message(payload)
-
-        self.assertEqual(title, "Alertmanager | FIRING | KubePodCrashLooping | monitoring/loki-0")
-        self.assertIn("source: Alertmanager", message)
-        self.assertIn("status: FIRING", message)
-        self.assertIn("object: monitoring/loki-0", message)
-        self.assertIn("runbook: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepodcrashlooping", message)
-        self.assertEqual(tag, "warning")
-        self.assertEqual(priority, "4")
-        self.assertEqual(click, "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepodcrashlooping")
-
-    def test_alertmanager_click_falls_back_to_generator_url_without_runbook(self):
-        payload = {
-            "status": "firing",
-            "commonLabels": {"alertname": "Watchdog", "severity": "none"},
-            "alerts": [
-                {
-                    "status": "firing",
-                    "labels": {"alertname": "Watchdog", "severity": "none"},
-                    "annotations": {"summary": "An alert that should always be firing."},
-                    "generatorURL": "http://kps-prometheus.monitoring:9090/graph?g0.expr=vector%281%29",
-                }
-            ],
-        }
-
-        _, message, _, _, click = func._format_alertmanager_message(payload)
-
-        self.assertEqual(click, "http://kps-prometheus.monitoring:9090/graph?g0.expr=vector%281%29")
-        self.assertIn("graph: http://kps-prometheus.monitoring:9090/graph?g0.expr=vector%281%29", message)
-
-    # Raw alarm message with the field names of Oracle's alarm message examples
-    # (https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-examples.htm).
     @staticmethod
     def _raw_alarm(message_type, status):
         return {
@@ -560,10 +455,18 @@ class FormatMessageTests(unittest.TestCase):
         self.assertEqual(click, "https://cloud.oracle.com/monitoring/alarms/example")
 
     def test_alarm_without_body_puts_metadata_before_raw_payload(self):
-        payload = {"title": "example | server | Disk", "body": json.dumps({"severity": "WARNING", "status": "FIRING"})}
-        _, message, _, _, _ = func._format_message(payload)
+        payload = {"title": "example | server | Disk", "severity": "WARNING", "type": "OK_TO_FIRING"}
+        _, message, _, _, _ = func._format_message(payload, json.dumps(payload))
 
-        self.assertTrue(message.splitlines()[0].startswith("source: OCI Alarm · "))
+        self.assertEqual(message.splitlines(), ["source: OCI Alarm · state: OK_TO_FIRING", json.dumps(payload)])
+
+    def test_json_in_the_alarm_body_is_shown_as_text(self):
+        body = json.dumps({"severity": "INFO", "status": "OK", "body": "nested"})
+        title, message, tag, _, _ = func._format_message({**self._raw_alarm("OK_TO_FIRING", "FIRING"), "body": body})
+
+        self.assertEqual(title, "CRITICAL · example | ntfy-relay | Relay Errors")
+        self.assertEqual(message.splitlines()[0], body)
+        self.assertEqual(tag, "rotating_light")
 
     def test_formats_raw_alarm_recovery_as_resolved(self):
         title, _, tag, priority, _ = func._format_message(self._raw_alarm("FIRING_TO_OK", "OK"))
@@ -765,22 +668,6 @@ class FormatMessageTests(unittest.TestCase):
     def test_unmapped_osmh_event_keeps_its_type(self):
         self.assertEqual(func._osmh_event_label("com.oraclecloud.osmh.createevent.kernelcrash"), "createevent.kernelcrash")
 
-    def test_alertmanager_group_keeps_first_alert_details(self):
-        payload = {
-            "receiver": "ntfy",
-            "status": "firing",
-            "commonLabels": {"alertname": "KubePodCrashLooping", "severity": "warning"},
-            "commonAnnotations": {},
-            "alerts": [
-                {"labels": {"namespace": "monitoring", "pod": "a-0"}, "annotations": {"summary": "a-0 is crash looping"}},
-                {"labels": {"namespace": "monitoring", "pod": "b-0"}, "annotations": {"summary": "b-0 is crash looping"}},
-            ],
-        }
-        _, message, _, _, _ = func._format_alertmanager_message(payload)
-
-        self.assertIn("a-0 is crash looping", message)
-        self.assertIn("alerts: 2", message)
-
     def test_debug_log_level_does_not_enable_library_debug_logs(self):
         with patch.dict(func.os.environ, {"LOG_LEVEL": "DEBUG"}):
             logger = func._configure_logging()
@@ -828,7 +715,6 @@ class HandlerTests(unittest.TestCase):
         "topic-secret": "secret-topic",
         "token-secret": "secret-token",
         "hcp-secret": "hcp-hmac-key",
-        "am-secret": "am-bearer",
     }
     ENV = {
         "NTFY_HOST": "ntfy.example.com",
@@ -836,7 +722,6 @@ class HandlerTests(unittest.TestCase):
         "NTFY_TOPIC_SECRET_NAME": "topic-secret",
         "NTFY_TOKEN_SECRET_NAME": "token-secret",
         "HCP_TERRAFORM_NOTIFICATION_SECRET_NAME": "hcp-secret",
-        "ALERTMANAGER_WEBHOOK_TOKEN_SECRET_NAME": "am-secret",
     }
 
     class Ctx:
@@ -928,21 +813,34 @@ class HandlerTests(unittest.TestCase):
             self.assertEqual(options["timeout"], func.OCI_CLIENT_TIMEOUT)
             self.assertIs(options["retry_strategy"], func.OCI_RETRY_STRATEGY)
 
-    def test_gateway_repeated_credential_header_is_rejected(self):
+    def test_gateway_repeated_signature_header_is_rejected(self):
+        body = json.dumps({"workspace_name": "ws", "notifications": [{"trigger": "run:completed"}]})
+        signature = hmac.new(b"hcp-hmac-key", body.encode("utf-8"), hashlib.sha512).hexdigest()
+        for repeated, status in ((signature, 200), ([signature, signature], 401)):
+            # Headers as the FDK reads them from an API Gateway invocation.
+            fn_headers = {"fn-intent": "httprequest", "fn-http-h-x-tfe-notification-signature": repeated}
+            context = InvokeContext("app", "app", "fn", "fn", "call", headers=fn_headers)
+            with self.subTest(status=status):
+                result, published = self._invoke(body, request_url="/webhooks/hcp-terraform", headers=context.HTTPHeaders())
+                self.assertEqual(result["status_code"], status)
+                self.assertEqual(len(published), 1 if status == 200 else 0)
+
+    def test_gateway_alertmanager_route_needs_the_hcp_signature(self):
+        # 1.x accepted a bearer token on routes that end in /alertmanager.
         body = json.dumps({"status": "firing", "alerts": [{"labels": {"alertname": "X"}}]})
         signature = hmac.new(b"hcp-hmac-key", body.encode("utf-8"), hashlib.sha512).hexdigest()
-        for url, name, value in (
-            ("/webhooks/hcp-terraform", "x-tfe-notification-signature", signature),
-            ("/webhooks/alertmanager", "authorization", "Bearer am-bearer"),
+        self.SECRETS = {**self.SECRETS, "am-secret": "am-bearer"}
+        self.ENV = {**self.ENV, "ALERTMANAGER_WEBHOOK_TOKEN_SECRET_NAME": "am-secret"}
+        for headers, status in (
+            ({}, 401),
+            ({"authorization": "Bearer am-bearer"}, 401),
+            ({"x-tfe-notification-signature": "0" * 128}, 401),
+            ({"x-tfe-notification-signature": signature}, 200),
         ):
-            for repeated, status in ((value, 200), ([value, value], 401)):
-                # Headers as the FDK reads them from an API Gateway invocation.
-                fn_headers = {"Fn-Intent": "httprequest", f"Fn-Http-H-{name}": repeated}
-                context = InvokeContext("app", "app", "fn", "fn", "call", headers={k.lower(): v for k, v in fn_headers.items()})
-                with self.subTest(url=url, status=status):
-                    result, published = self._invoke(body, request_url=url, headers=context.HTTPHeaders())
-                    self.assertEqual(result["status_code"], status)
-                    self.assertEqual(len(published), 1 if status == 200 else 0)
+            with self.subTest(headers=headers):
+                result, published = self._invoke(body, request_url="/webhooks/alertmanager", headers=headers)
+                self.assertEqual(result["status_code"], status)
+                self.assertEqual(len(published), 1 if status == 200 else 0)
 
     def test_text_that_is_not_a_json_object(self):
         for body in ("plain text", "[1]"):
@@ -978,19 +876,6 @@ class HandlerTests(unittest.TestCase):
 
         self.assertEqual(result["status_code"], 200)
         self.assertEqual([message["topic"] for message in published], ["secret-topic"])
-
-    def test_gateway_alertmanager_requires_bearer_token(self):
-        body = json.dumps({"receiver": "ntfy", "status": "firing", "alerts": [{"labels": {"alertname": "X"}}]})
-        rejected, published = self._invoke(body, request_url="/webhooks/alertmanager")
-        accepted, _ = self._invoke(
-            body,
-            request_url="/webhooks/alertmanager",
-            headers={"authorization": "Bearer am-bearer"},
-        )
-
-        self.assertEqual(rejected["status_code"], 401)
-        self.assertEqual(published, [])
-        self.assertEqual(accepted["status_code"], 200)
 
     def test_notifications_invocation_without_gateway_is_published(self):
         result, published = self._invoke(json.dumps(FormatMessageTests._raw_alarm("OK_TO_FIRING", "FIRING")))
@@ -1089,13 +974,12 @@ class DisplayTimeTests(unittest.TestCase):
     def test_iso_times_render_in_the_tz_zone(self):
         self.assertEqual(func._display_time("2026-10-30T10:00:00Z"), "2026-10-30 19:00:00 JST")
         self.assertEqual(func._display_time("2026-11-16T07:43:30.633875+00:00"), "2026-11-16 16:43:30 JST")
-        # Go (Alertmanager) writes nanoseconds; Python 3.12 truncates them.
+        # Go writes nanoseconds; Python 3.12 truncates them.
         self.assertEqual(func._display_time("2026-11-16T07:00:00.123456789Z"), "2026-11-16 16:00:00 JST")
 
     def test_unparseable_value_is_kept_and_unset_values_are_empty(self):
         self.assertEqual(func._display_time("yesterday"), "yesterday")
         self.assertEqual(func._display_time(""), "")
-        self.assertEqual(func._display_time("0001-01-01T00:00:00Z"), "")
 
     def test_zone_defaults_to_utc_and_tolerates_an_unknown_name(self):
         with patch.dict(func.os.environ, {}, clear=True):
@@ -1122,33 +1006,6 @@ class DisplayTimeTests(unittest.TestCase):
         payload["severity"] = "INFO"
         _, _, tag, priority, _ = func._format_message(payload)
         self.assertEqual((tag, priority), ("information_source", "2"))
-
-    def test_alertmanager_shows_start_and_end_times(self):
-        alert = {
-            "status": "firing",
-            "labels": {"alertname": "KubePodCrashLooping", "namespace": "apps", "pod": "ntfy-0", "severity": "warning"},
-            "annotations": {"summary": "Pod is crash looping."},
-            "startsAt": "2026-11-16T07:00:00Z",
-            "endsAt": "0001-01-01T00:00:00Z",
-        }
-        _, message, _, _, _ = func._format_alertmanager_message({"status": "firing", "alerts": [alert]})
-        self.assertIn("started: 2026-11-16 16:00:00 JST", message)
-        self.assertNotIn("ended:", message)
-
-        resolved = dict(alert, status="resolved", endsAt="2026-11-16T07:30:00Z")
-        _, message, _, _, _ = func._format_alertmanager_message({"status": "resolved", "alerts": [resolved]})
-        self.assertIn("started: 2026-11-16 16:00:00 JST", message)
-        self.assertIn("ended: 2026-11-16 16:30:00 JST", message)
-
-    def test_alertmanager_group_shows_earliest_start_and_latest_end(self):
-        def alert(starts, ends):
-            return {"status": "resolved", "labels": {"alertname": "X"}, "annotations": {}, "startsAt": starts, "endsAt": ends}
-
-        group = [alert("2026-11-16T07:00:00Z", "2026-11-16T07:30:00Z"), alert("2026-11-16T05:00:00Z", "2026-11-16T08:00:00Z")]
-        _, message, _, _, _ = func._format_alertmanager_message({"status": "resolved", "alerts": group})
-        self.assertIn("started: 2026-11-16 14:00:00 JST", message)
-        self.assertIn("ended: 2026-11-16 17:00:00 JST", message)
-
 
 
 class MessageLanguageTests(unittest.TestCase):
@@ -1215,25 +1072,12 @@ class MessageLanguageTests(unittest.TestCase):
             yield func._format_cloud_guard_message, self._cloud_guard("problemdetected", riskLevel=risk), None
         yield func._format_cloud_guard_message, {"eventType": "com.oraclecloud.cloudguard.problemdetected"}, None
 
-        alert = {"startsAt": "2026-10-30T10:00:00Z", "endsAt": "2026-10-30T11:00:00Z", "generatorURL": "https://prometheus.example"}
-        labels = {"alertname": "KubePodCrashLooping", "namespace": "monitoring", "severity": "critical"}
-        yield func._format_alertmanager_message, {"status": "firing", "alerts": [alert]}, None
-        yield func._format_alertmanager_message, {
-            "status": "resolved",
-            "commonLabels": labels,
-            "commonAnnotations": {"summary": "Pod is crash looping.", "runbook_url": "https://runbooks.example"},
-            "alerts": [alert, alert],
-        }, None
-
         run = {
             "organization_name": "example",
             "workspace_name": "example-workspace",
             "run_id": "run-example",
             "run_url": "https://app.terraform.io/example",
             "run_message": "Merge pull request",
-            "vcs_branch_name": "main",
-            "vcs_commit_sha": "0123456789abcdef",
-            "vcs_pull_request_url": "https://github.com/example/example/pull/1",
         }
         for trigger, status in (("run:needs_attention", "planned"), ("run:errored", "errored"), ("run:completed", "applied")):
             yield func._format_hcp_message, {**run, "notifications": [{"trigger": trigger, "run_status": status}]}, None
