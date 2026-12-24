@@ -199,7 +199,7 @@ Verify the release image, then copy it by digest:
 
 ```bash
 IMAGE=ghcr.io/ryan02i5-labs/oci-notifications-ntfy-relay
-DIGEST=sha256:...   # from the release notes or the release workflow summary
+DIGEST=sha256:...   # from the summary of the release workflow run
 TAG=v1.0.0
 
 gh attestation verify "oci://${IMAGE}@${DIGEST}" \

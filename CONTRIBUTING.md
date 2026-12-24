@@ -64,3 +64,15 @@ python3 -m unittest discover -s . -p 'test_func.py' -v
 Releases follow [Semantic Versioning](https://semver.org/) and are tagged
 `vX.Y.Z`. Each GitHub Release has release notes that summarize user-visible
 changes and name any security fix.
+
+The version number covers what a deployment depends on:
+
+- configuration keys and their meaning,
+- the routes and how each one authenticates,
+- the priority and tag of a message, and the OCI permissions the function needs.
+
+A breaking change to any of these is a major version. The wording and layout of
+messages and logs are not covered and can change in a minor version.
+
+Merging a dependency update does not publish it. A security update that affects
+the image is released as a patch version soon after it is merged.
