@@ -140,8 +140,8 @@ DISPLAY_ZONE = _display_zone()
 
 # Words this relay adds to a message, by language tag (BCP 47, https://www.rfc-editor.org/rfc/rfc5646).
 # The key is the English text, so a missing entry falls back to English. Values copied
-# from a payload (names, severities, run statuses) are not translated, except the four
-# alarm message types, which are fixed words of the Alarm Message Format.
+# from a payload (names, run statuses) are not translated, except fixed words: severities,
+# risk levels and the four message types of the Alarm Message Format.
 TRANSLATIONS = {
     "zh-Hans": {
         # Titles
@@ -149,15 +149,24 @@ TRANSLATIONS = {
         "WARNING": "警告",
         "RESOLVED": "已恢复",
         "INFO": "提示",
-        "PENDING": "待处理",
+        "COMPLETED": "已完成",
+        "NEEDS CONFIRMATION": "等待确认",
+        "TEST NOTIFICATION": "测试通知",
         "NOTICE": "通知",
         "RESET": "已结束（无数据）",
         "OCI notification": "OCI 通知",
         "Alertmanager event": "Alertmanager 事件",
         "HCP Terraform notification": "HCP Terraform 通知",
-        "Waiting for confirmation": "等待确认",
-        "verification": "验证",
         "notification": "通知",
+        # Punctuation: Chinese text uses full-width marks
+        ": ": "：",
+        ", ": "，",
+        # Other severities and risk levels
+        "ERROR": "错误",
+        "HIGH": "高",
+        "MEDIUM": "中",
+        "LOW": "低",
+        "MINOR": "轻微",
         # Fields shared by several sources
         "source": "来源",
         "severity": "级别",
@@ -171,27 +180,28 @@ TRANSLATIONS = {
         "OK_TO_FIRING": "触发中",
         "REPEAT": "触发中（重复提醒）",
         "FIRING_TO_OK": "已恢复",
-        "The alarm has recovered. Its text from when it fired:": "告警已恢复。以下是触发时的说明：",
-        "The alarm ended because its metric stopped reporting; check that the resource is healthy. Its text from when it fired:":
-            "告警已结束：指标不再上报，请确认资源是否正常。以下是触发时的说明：",
+        "The alarm has recovered. Its text from when it fired:": "告警已恢复。以下是触发时的内容：",
+        "The metric stopped reporting, so the alarm ended without a confirmed recovery. Check that the resource is healthy. Its text from when it fired:":
+            "指标不再上报，告警自动结束，不代表问题已解决。请确认资源是否正常。以下是触发时的内容：",
         # OCI Alarm and Alertmanager
-        "alarm_url": "告警链接",
+        "alarm_url": "查看告警",
         "alert": "告警",
-        "alerts": "告警数",
-        "started": "开始",
-        "ended": "结束",
+        "alerts": "告警数量",
+        "started": "首次触发",
+        "ended": "恢复时间",
         "runbook": "运行手册",
-        "graph": "图表",
+        "graph": "查看图表",
+        "FIRING": "触发中",
         # OCI OS Management Hub
         "OSMH event": "OSMH 事件",
         "Refresh software inventory": "刷新软件清单",
         "Exploit attempt": "漏洞利用尝试",
-        "Update all packages job": "更新全部软件包的任务",
-        "Update bugfix packages job": "更新缺陷修复包的任务",
-        "Update enhancement packages job": "更新功能增强包的任务",
-        "Update other packages job": "更新其他软件包的任务",
-        "Update selected packages job": "更新所选软件包的任务",
-        "Update security packages job": "更新安全软件包的任务",
+        "Update all packages job": "安装全部更新",
+        "Update bugfix packages job": "安装缺陷修复更新",
+        "Update enhancement packages job": "安装功能增强更新",
+        "Update other packages job": "安装其他更新",
+        "Update selected packages job": "安装所选更新",
+        "Update security packages job": "安装安全更新",
         "updates": "可用更新",
         "{count} total": "共 {count} 个",
         "{count} security": "安全 {count} 个",
@@ -207,9 +217,9 @@ TRANSLATIONS = {
         "resource_id": "资源 ID",
         "next_hop": "下一步",
         "review the managed instance and investigate the related security advisory before changing packages.":
-            "先检查这台托管实例和相关安全公告，再改动软件包。",
+            "先检查这台实例，查看相关安全公告，再改动软件包。",
         "review this managed instance in OCI OS Management Hub before scheduling maintenance.":
-            "先在 OCI OS Management Hub 查看这台托管实例，再安排维护。",
+            "先在 OCI OS Management Hub 查看这台实例，再安排维护。",
         # OCI Cloud Guard
         "problem": "问题",
         "detected": "已发现",
@@ -219,13 +229,13 @@ TRANSLATIONS = {
         "UNKNOWN": "未知",
         "resource": "资源",
         "resource_type": "资源类型",
-        "recommendation": "建议",
+        "recommendation": "处理建议",
         "compartment": "区间",
         "first_detected": "首次发现",
         "last_detected": "最近发现",
         "problem_id": "问题 ID",
         # HCP Terraform
-        "trigger": "触发事件",
+        "trigger": "触发原因",
         "organization": "组织",
         "workspace": "工作区",
         "notification_configuration_id": "通知配置 ID",
@@ -233,11 +243,11 @@ TRANSLATIONS = {
         "commit": "提交",
         "run_id": "运行 ID",
         "pull_request": "拉取请求",
-        "run_url": "运行链接",
-        "HCP Terraform notification verification": "HCP Terraform 通知验证",
-        "verification request": "验证请求",
+        "run_url": "查看运行",
+        "HCP Terraform notification verification": "HCP Terraform 测试通知",
+        "verification request": "测试请求",
         "The run waits for confirmation: confirm or discard the apply (or override the policy check) in HCP Terraform.":
-            "这次运行在等待确认：请在 HCP Terraform 中确认或放弃 apply（或覆盖策略检查）。",
+            "有一次运行在等你确认。请到 HCP Terraform 确认或放弃 apply；如果卡在策略检查，也可以选择放行。",
     },
 }
 
@@ -515,7 +525,7 @@ STATE_WORDS = {
     "warning": "WARNING",
     "white_check_mark": "RESOLVED",
     "information_source": "INFO",
-    "hourglass_flowing_sand": "PENDING",
+    "hourglass_flowing_sand": "NEEDS CONFIRMATION",
 }
 
 
@@ -529,7 +539,7 @@ def _titles(state: str, what: str, fallback: str) -> tuple[str, str]:
 
 
 def _field(name: str, value: str) -> str:
-    return f"{_t(name)}: {value}"
+    return f"{_t(name)}{_t(': ')}{value}"
 
 
 def _meta_line(source: str, *fields: tuple[str, str]) -> str:
@@ -762,7 +772,7 @@ def _format_osmh_message(raw_text: str) -> NotificationMessage:
             update_parts.append(_t("{count} enhancement").format(count=enhancement_updates))
         if other_updates:
             update_parts.append(_t("{count} other").format(count=other_updates))
-        lines.append(_field("updates", ", ".join(update_parts)))
+        lines.append(_field("updates", _t(", ").join(update_parts)))
     else:
         lines.append(event_label)
     lines.append(_meta_line(
@@ -777,11 +787,11 @@ def _format_osmh_message(raw_text: str) -> NotificationMessage:
     if summary:
         security_errata = summary.get("security_errata") if isinstance(summary.get("security_errata"), list) else []
         if security_errata:
-            lines.append(_field("security_errata", ", ".join(str(item) for item in security_errata[:2])))
+            lines.append(_field("security_errata", _t(", ").join(str(item) for item in security_errata[:2])))
 
         package_examples = summary.get("package_examples") if isinstance(summary.get("package_examples"), list) else []
         if package_examples:
-            lines.append(_field("package_examples", ", ".join(str(item) for item in package_examples[:3])))
+            lines.append(_field("package_examples", _t(", ").join(str(item) for item in package_examples[:3])))
     elif resource_id:
         lines.append(_field("resource_id", resource_id))
 
@@ -797,7 +807,7 @@ def _format_osmh_message(raw_text: str) -> NotificationMessage:
     elif any(marker in event_type for marker in OSMH_FAILURE_MARKERS):
         tag = "warning"
     elif event_type in OSMH_EVENT_LABELS and total_updates == 0 and summary:
-        # Only known inventory/update events with nothing pending are a recovery.
+        # Only known inventory/update events with nothing pending are done.
         tag = "white_check_mark"
         resolved = True
 
@@ -806,7 +816,7 @@ def _format_osmh_message(raw_text: str) -> NotificationMessage:
         # An event type this relay does not know yet keeps the default priority
         # instead of going silent with the routine ones.
         priority = "3"
-    display_title, header_title = _titles(_state_word(tag), f"{instance_name}: {event_label}", "OCI OSMH")
+    display_title, header_title = _titles(_t("COMPLETED") if resolved else _state_word(tag), f"{instance_name}{_t(': ')}{event_label}", "OCI OSMH")
     return display_title, header_title, "\n".join(lines).strip(), tag, priority, ""
 
 
@@ -847,7 +857,7 @@ def _format_cloud_guard_message(raw_text: str) -> NotificationMessage:
         description or _field("problem", problem_name),
         _meta_line(
             "OCI Cloud Guard",
-            ("risk", risk or _t("UNKNOWN")),
+            ("risk", _t(risk or "UNKNOWN")),
             ("event", _t(event_label)),
             ("resource", _pick(details.get("resourceName"))),
             ("resource_type", _pick(details.get("resourceType"))),
@@ -876,7 +886,9 @@ def _format_cloud_guard_message(raw_text: str) -> NotificationMessage:
     else:
         tag = "information_source"
 
-    display_title, header_title = _titles(_state_word(tag), problem_name, "OCI Cloud Guard")
+    # A dismissed problem was not fixed, so the title says which of the two it is.
+    state_word = _t(event_label).upper() if resolved else _state_word(tag)
+    display_title, header_title = _titles(state_word, problem_name, "OCI Cloud Guard")
     return display_title, header_title, "\n".join(lines).strip(), tag, _priority_for_tag(tag, resolved=resolved), ""
 
 
@@ -932,19 +944,6 @@ def _format_message(raw_text: str) -> NotificationMessage:
     state = ""
     if lifecycle:
         state = _t(normalized_state) if normalized_state in ALARM_MESSAGE_TYPES else normalized_state
-    meta = _meta_line(
-        "OCI Alarm",
-        ("severity", severity),
-        ("state", state),
-        ("region", region),
-        ("time", _display_time(timestamp) if timestamp else ""),
-    )
-    # Without a summary the raw payload is the only explanation; keep the
-    # metadata line first so the lock screen still says where it came from.
-    lines = [summary, meta] if summary else [meta, raw_text[:4000]]
-    if click:
-        lines.append(_field("alarm_url", click))
-
     tag = "warning"
     resolved = False
     if normalized_state in ALARM_RESOLVED_TYPES:
@@ -960,6 +959,26 @@ def _format_message(raw_text: str) -> NotificationMessage:
     elif severity.upper() == "INFO":
         tag = "information_source"
 
+    # RESET is neither firing nor recovered (Oracle: the metric stream went
+    # missing), so the title says so instead of a severity word.
+    ended = resolved or normalized_state == ALARM_RESET_TYPE
+    state_word = _t("RESET") if normalized_state == ALARM_RESET_TYPE else _state_word(tag)
+    # The title carries the state of an ended alarm and the severity of a firing one;
+    # the metadata line adds only the other.
+    severity_word = _t(severity.upper()) if severity else ""
+    meta = _meta_line(
+        "OCI Alarm",
+        ("severity", severity_word if severity_word != state_word else ""),
+        ("state", "" if ended else state),
+        ("region", region),
+        ("time", _display_time(timestamp) if timestamp else ""),
+    )
+    # Without a summary the raw payload is the only explanation; keep the
+    # metadata line first so the lock screen still says where it came from.
+    lines = [summary, meta] if summary else [meta, raw_text[:4000]]
+    if click:
+        lines.append(_field("alarm_url", click))
+
     # An alarm has one body for all its messages and no conditional syntax, so the
     # text of an ended alarm still describes the problem as present. Keep it, as
     # Grafana's and Alertmanager's default templates do, and say first that it is over.
@@ -967,13 +986,10 @@ def _format_message(raw_text: str) -> NotificationMessage:
         lines.insert(0, _t("The alarm has recovered. Its text from when it fired:"))
     elif summary and normalized_state == ALARM_RESET_TYPE:
         lines.insert(0, _t(
-            "The alarm ended because its metric stopped reporting; check that the resource is healthy."
-            " Its text from when it fired:"
+            "The metric stopped reporting, so the alarm ended without a confirmed recovery."
+            " Check that the resource is healthy. Its text from when it fired:"
         ))
 
-    # RESET is neither firing nor recovered (Oracle: the metric stream went
-    # missing), so the title says so instead of a severity word.
-    state_word = _t("RESET") if normalized_state == ALARM_RESET_TYPE else _state_word(tag)
     display_title, header_title = _titles(state_word, title, "OCI Alarm")
     priority = "3" if normalized_state == ALARM_RESET_TYPE else _priority_for_tag(tag, resolved=resolved)
     return display_title, header_title, "\n".join(lines).strip(), tag, priority, click
@@ -1021,15 +1037,15 @@ def _format_alertmanager_message(raw_text: str) -> NotificationMessage:
     generator_url = _pick(first_alert.get("generatorURL"), payload.get("externalURL"))
     alert_count = str(len(alerts))
 
-    display_title = f"Alertmanager | {status.upper()} | {alertname}"
+    display_title = f"Alertmanager | {_t(status.upper())} | {alertname}"
     if scope:
         display_title = f"{display_title} | {scope}"
     header_title = _header_safe_value(display_title, "Alertmanager")
 
     lines = [
         _field("source", "Alertmanager"),
-        _field("status", status.upper()),
-        _field("severity", severity.upper()),
+        _field("status", _t(status.upper())),
+        _field("severity", _t(severity.upper())),
         _field("alert", alertname),
     ]
     if scope:
@@ -1111,7 +1127,7 @@ def _format_hcp_message(raw_text: str) -> NotificationMessage:
             notification_configuration_id,
             _t("notification"),
         )
-        title, header_title = _titles(_state_word("information_source"), f"{_t('verification')} · {verification_target}", "HCP Terraform verification")
+        title, header_title = _titles(_t("TEST NOTIFICATION"), verification_target, "HCP Terraform verification")
         lines = [
             run_message or _t("HCP Terraform notification verification"),
             _meta_line("HCP Terraform", ("trigger", "verification"), ("organization", organization), ("workspace", workspace)),
@@ -1169,10 +1185,12 @@ def _format_hcp_message(raw_text: str) -> NotificationMessage:
     reason = _pick(_pick_path(notification, ("message",)), run_status)
     if tag == "hourglass_flowing_sand":
         # HCP's own wording ("Cost Estimated - Needs Confirmation") names a run stage, not
-        # what is wanted; say it plainly and keep the workspace visible.
-        reason = _t("Waiting for confirmation")
+        # what is wanted; the state word already says it, so keep the workspace visible.
+        reason = ""
     what = f"{reason} · {title}" if reason else title
-    display_title, header_title = _titles(_state_word(tag), what, "HCP Terraform notification")
+    # A finished run is not a recovery: nothing was reported broken before it.
+    state_word = _t("COMPLETED") if resolved else _state_word(tag)
+    display_title, header_title = _titles(state_word, what, "HCP Terraform notification")
     return display_title, header_title, "\n".join(lines).strip(), tag, _priority_for_tag(tag, resolved=resolved), run_url
 
 

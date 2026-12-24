@@ -87,20 +87,22 @@ Body:   <human-readable explanation>
         <details and links>
 ```
 
-- `STATE` is `CRITICAL`, `WARNING`, `PENDING`, `INFO` or `RESOLVED`, derived from the
-  same tag that sets the priority. An OCI alarm in `RESET` says `RESET` and is
+- `STATE` is `CRITICAL`, `WARNING`, `INFO`, `NEEDS CONFIRMATION` or `RESOLVED`,
+  derived from the same tag that sets the priority. Work that finished without a
+  problem before it, such as an applied run, says `COMPLETED`, and a dismissed
+  Cloud Guard problem says `DISMISSED`: neither is a recovery. An OCI alarm in `RESET` says `RESET` and is
   published at the default priority 3: the alarm ended because its metric data
   stopped, so it ranks below a firing alarm but is not silent like a recovery.
   Its tag is `information_source`.
   ntfy shows the tag's emoji in front of the title, so titles carry none.
 - An HCP Terraform title puts the reason before the workspace, because a phone
-  cuts long titles at the end: `WARNING · Run Needs Attention · <workspace>`.
+  cuts long titles at the end: `CRITICAL · Run Errored · <workspace>`.
   The reason is HCP's own `notifications[].message`
   ([payload reference](https://developer.hashicorp.com/terraform/cloud-docs/api-docs/notification-configurations/workspace)),
   falling back to `run_status`. A verification request reads
-  `INFO · verification · <target>`.
+  `TEST NOTIFICATION · <target>`.
 - An HCP Terraform `run:needs_attention` reads
-  `PENDING · Waiting for confirmation · <workspace>` at priority 2: the run waits
+  `NEEDS CONFIRMATION · <workspace>` at priority 2: the run waits
   for someone to confirm the apply or override a policy check, which is a to-do,
   not a failure. HCP's own reason (`Cost Estimated - Needs Confirmation`) names the
   run stage rather than what is wanted, so the first body line says what to do,
@@ -111,12 +113,15 @@ Body:   <human-readable explanation>
 - An OCI alarm has one body for all its messages, so the body of an ended alarm
   still describes the problem as present. The relay keeps it and puts one line
   in front: the alarm has recovered, or it ended because its metric stopped
-  reporting and the resource needs a look.
+  reporting and the resource needs a look. The metadata line leaves out the
+  severity or state that the title already gives.
 - To name the affected resource, put a dimension in the alarm's own text, such
-  as `{{{dimensions.node}}}` in `notification_title`, and split notifications per
-  metric stream
+  as `{{{dimensions.node}}}` in the first line of the body, and split
+  notifications per metric stream
   ([split messages](https://docs.oracle.com/en-us/iaas/Content/Monitoring/Tasks/split-messages.htm)):
-  in a grouped message OCI shows only the first value.
+  in a grouped message OCI shows only the first value. Do not put it in
+  `notification_title`: OCI limits the title to 256 bytes and counts a dimension
+  variable as if it were that long, so the alarm is rejected.
 - Logs record the formatter of every published message (`formatter`, such as
   `format_message` for OCI alarms), so per-source counts do not depend on the
   title wording.
@@ -133,13 +138,14 @@ Chinese: the state word in the title, field names, and fixed sentences.
 
 ```text
 CRITICAL · <what is affected>       紧急 · <what is affected>
-source: OCI Alarm · state: RESET    来源: OCI Alarm · 状态: 已结束（无数据）
+source: OCI Alarm · state: REPEAT   来源：OCI Alarm · 状态：触发中（重复提醒）
 ```
 
 - Text from the notification stays as the source sent it: alarm titles and
-  bodies, resource names, severities and run statuses. The alarm message types
-  (`OK_TO_FIRING`, `FIRING_TO_OK`, `REPEAT`, `RESET`) are translated. Logs stay
-  in English, except that a logged title is the title that was sent.
+  bodies, resource names and run statuses. Fixed words are translated:
+  severities, risk levels and the alarm message types (`OK_TO_FIRING`,
+  `FIRING_TO_OK`, `REPEAT`, `RESET`). Logs stay in English, except that a logged
+  title is the title that was sent.
 - Tags, priorities, the click URL and the duplicate check do not depend on it.
 - `LANG` and `LC_ALL` have no effect.
 

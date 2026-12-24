@@ -97,6 +97,9 @@ class FormatMessageTests(unittest.TestCase):
         self.assertEqual(title, "RESOLVED · Bucket is public")
         self.assertEqual((tag, priority), ("white_check_mark", "2"))
 
+        dismissed = {**self.CLOUD_GUARD_EVENT, "eventType": "com.oraclecloud.cloudguard.problemdismissed"}
+        self.assertEqual(func._format_cloud_guard_message(json.dumps(dismissed))[0], "DISMISSED · Bucket is public")
+
     def test_verifies_hcp_signature_against_exact_request_body(self):
         token = "test-token"
         raw_body = b'{"payload_version":1}\n'
@@ -171,7 +174,7 @@ class FormatMessageTests(unittest.TestCase):
         }
         title, header_title, message, tag, priority, click = func._format_hcp_message(json.dumps(payload))
 
-        self.assertEqual(title, "INFO · verification · example notification")
+        self.assertEqual(title, "TEST NOTIFICATION · example notification")
         self.assertEqual(decoded_header(header_title), title)
         self.assertEqual(message.splitlines()[:2], [
             "Verification of example notification",
@@ -198,7 +201,7 @@ class FormatMessageTests(unittest.TestCase):
         title, header_title, message, tag, priority, click = func._format_hcp_message(json.dumps(payload))
 
         # No notifications[].message in this payload, so the run status is the reason.
-        self.assertEqual(title, "RESOLVED · planned_and_finished · example-workspace")
+        self.assertEqual(title, "COMPLETED · planned_and_finished · example-workspace")
         self.assertEqual(decoded_header(header_title), title)
         self.assertEqual(message.splitlines()[:2], [
             "Manual verification run for ntfy notification wiring",
@@ -233,7 +236,7 @@ class FormatMessageTests(unittest.TestCase):
         self.assertEqual(decoded_header(header_title), title)
         lines = message.splitlines()
         self.assertEqual(lines[0], "backup freshness alert")
-        self.assertTrue(lines[1].startswith("source: OCI Alarm · severity: CRITICAL · state: FIRING · time: "))
+        self.assertTrue(lines[1].startswith("source: OCI Alarm · state: FIRING · time: "))
         self.assertEqual(tag, "rotating_light")
         self.assertEqual(priority, "5")
         self.assertEqual(click, "")
@@ -312,7 +315,7 @@ class FormatMessageTests(unittest.TestCase):
         ):
             title, header_title, message, tag, priority, click = func._format_osmh_message(json.dumps(payload))
 
-        self.assertEqual(title, "RESOLVED · example-server-osa1-01: Refresh software inventory")
+        self.assertEqual(title, "COMPLETED · example-server-osa1-01: Refresh software inventory")
         self.assertEqual(decoded_header(header_title), title)
         self.assertIn("updates: 0 total, 0 security", message)
         self.assertEqual(tag, "white_check_mark")
@@ -568,7 +571,7 @@ class FormatMessageTests(unittest.TestCase):
         payload = {"title": "example | server | Disk", "body": json.dumps({"severity": "WARNING", "status": "FIRING"})}
         _, _, message, _, _, _ = func._format_message(json.dumps(payload))
 
-        self.assertTrue(message.splitlines()[0].startswith("source: OCI Alarm · severity: WARNING"))
+        self.assertTrue(message.splitlines()[0].startswith("source: OCI Alarm · "))
 
     def test_non_ascii_header_title_is_an_rfc2047_encoded_word(self):
         title, header_title, _, _, _, _ = func._format_message(json.dumps(self._raw_alarm("OK_TO_FIRING", "FIRING")))
@@ -700,7 +703,7 @@ class FormatMessageTests(unittest.TestCase):
         title, _, message, tag, priority, _ = func._format_hcp_message(json.dumps(payload))
 
         # The reason comes first, in HCP's own wording (notifications[].message).
-        self.assertEqual(title, "RESOLVED · Run Applied · example-workspace")
+        self.assertEqual(title, "COMPLETED · Run Applied · example-workspace")
         self.assertIn("status: applied", message)
         self.assertEqual(tag, "white_check_mark")
         self.assertEqual(priority, "2")
@@ -712,7 +715,7 @@ class FormatMessageTests(unittest.TestCase):
         }
         title, _, _, tag, priority, _ = func._format_hcp_message(json.dumps(payload))
 
-        self.assertEqual(title, "PENDING · Waiting for confirmation · example-workspace")
+        self.assertEqual(title, "NEEDS CONFIRMATION · example-workspace")
         self.assertEqual(tag, "hourglass_flowing_sand")
         self.assertEqual(priority, "2")
 
@@ -729,7 +732,7 @@ class FormatMessageTests(unittest.TestCase):
         }
         title, _, message, tag, priority, click = func._format_hcp_message(json.dumps(payload))
 
-        self.assertEqual(title, "PENDING · Waiting for confirmation · example-workspace")
+        self.assertEqual(title, "NEEDS CONFIRMATION · example-workspace")
         lines = message.splitlines()
         self.assertTrue(lines[0].startswith("The run waits for confirmation"))
         self.assertEqual(lines[1], "feat: example change (#1)")
@@ -1120,6 +1123,8 @@ class MessageLanguageTests(unittest.TestCase):
         yield func._format_message, alarm("RESET", "OK"), None
         yield func._format_message, alarm("REPEAT", "FIRING"), None
         yield func._format_message, {"body": "text"}, None
+        # The title says CRITICAL for an ERROR alarm, so the metadata line names the severity.
+        yield func._format_message, {**alarm("OK_TO_FIRING", "FIRING"), "severity": "ERROR"}, None
 
         osmh = "com.oraclecloud.osmh."
         for event_type in (*func.OSMH_EVENT_LABELS, osmh, f"{osmh}createevent.somethingnew"):
@@ -1140,6 +1145,8 @@ class MessageLanguageTests(unittest.TestCase):
         }
         for event in ("problemdetected", "problemdismissed", "problemremediated"):
             yield func._format_cloud_guard_message, self._cloud_guard(event, **details), None
+        for risk in ("HIGH", "MEDIUM", "LOW", "MINOR"):
+            yield func._format_cloud_guard_message, self._cloud_guard("problemdetected", riskLevel=risk), None
         yield func._format_cloud_guard_message, {"eventType": "com.oraclecloud.cloudguard.problemdetected"}, None
 
         alert = {"startsAt": "2026-10-30T10:00:00Z", "endsAt": "2026-10-30T11:00:00Z", "generatorURL": "https://prometheus.example"}
@@ -1182,7 +1189,7 @@ class MessageLanguageTests(unittest.TestCase):
         self.assertEqual(title, "CRITICAL · example | ntfy-relay | Relay Errors")
         self.assertEqual(message, (
             "ntfy relay function returned errors.\n"
-            "source: OCI Alarm · severity: CRITICAL · state: OK_TO_FIRING · region: ap-osaka-1 · time: 2026-10-30 10:00:00 UTC\n"
+            "source: OCI Alarm · state: OK_TO_FIRING · region: ap-osaka-1 · time: 2026-10-30 10:00:00 UTC\n"
             "alarm_url: https://cloud.oracle.com/monitoring/alarms/example"
         ))
 
@@ -1191,18 +1198,18 @@ class MessageLanguageTests(unittest.TestCase):
         self.assertEqual(decoded_header(header_title), title)
         self.assertEqual(message, (
             "ntfy relay function returned errors.\n"
-            "来源: OCI Alarm · 级别: CRITICAL · 状态: 触发中 · 区域: ap-osaka-1 · 时间: 2026-10-30 10:00:00 UTC\n"
-            "告警链接: https://cloud.oracle.com/monitoring/alarms/example"
+            "来源：OCI Alarm · 状态：触发中 · 区域：ap-osaka-1 · 时间：2026-10-30 10:00:00 UTC\n"
+            "查看告警：https://cloud.oracle.com/monitoring/alarms/example"
         ))
 
     def test_ended_oci_alarm_says_so_before_the_text_of_the_firing_alarm(self):
         alarm = FormatMessageTests._raw_alarm
         for language, message_type, first_line, state in (
-            ("en", "FIRING_TO_OK", "The alarm has recovered. Its text from when it fired:", "state: FIRING_TO_OK"),
-            ("en", "RESET", "The alarm ended because its metric stopped reporting; check that the resource is healthy."
-             " Its text from when it fired:", "state: RESET"),
-            ("zh-Hans", "FIRING_TO_OK", "告警已恢复。以下是触发时的说明：", "状态: 已恢复"),
-            ("zh-Hans", "RESET", "告警已结束：指标不再上报，请确认资源是否正常。以下是触发时的说明：", "状态: 已结束（无数据）"),
+            ("en", "FIRING_TO_OK", "The alarm has recovered. Its text from when it fired:", "severity: CRITICAL"),
+            ("en", "RESET", "The metric stopped reporting, so the alarm ended without a confirmed recovery."
+             " Check that the resource is healthy. Its text from when it fired:", "severity: CRITICAL"),
+            ("zh-Hans", "FIRING_TO_OK", "告警已恢复。以下是触发时的内容：", "级别：紧急"),
+            ("zh-Hans", "RESET", "指标不再上报，告警自动结束，不代表问题已解决。请确认资源是否正常。以下是触发时的内容：", "级别：紧急"),
         ):
             with self.subTest(language=language, type=message_type):
                 message = self._render(language, func._format_message, alarm(message_type, "OK"), None)[2]
@@ -1213,7 +1220,7 @@ class MessageLanguageTests(unittest.TestCase):
             with self.subTest(type=message_type):
                 message = self._render("zh-Hans", func._format_message, alarm(message_type, "FIRING"), None)[2]
                 self.assertEqual(message.splitlines()[0], "ntfy relay function returned errors.")
-                self.assertIn(f" · 状态: {state} · ", message)
+                self.assertIn(f" · 状态：{state} · ", message)
 
     def test_unresolved_dimension_is_dropped_from_the_alarm_title(self):
         payload = FormatMessageTests._raw_alarm("RESET", "OK")
@@ -1239,14 +1246,14 @@ class MessageLanguageTests(unittest.TestCase):
         ))
 
         title, _, message, _, _, _ = self._render("zh-Hans", func._format_osmh_message, payload, self.OSMH_SUMMARY)
-        self.assertEqual(title, "提示 · example-worker-01: 刷新软件清单")
+        self.assertEqual(title, "提示 · example-worker-01：刷新软件清单")
         self.assertEqual(message, (
-            "可用更新: 共 12 个, 安全 2 个, 缺陷修复 4 个, 功能增强 5 个, 其他 1 个\n"
-            "来源: OCI OS Management Hub · 对象: example-worker-01 · 事件: 刷新软件清单"
-            " · 时间: 2026-10-30 10:00:00 UTC · 系统: Oracle Linux 9.6 · 需要重启: 是\n"
-            "安全公告: ELSA-2026-1000\n"
-            "软件包示例: openssl\n"
-            "下一步: 先在 OCI OS Management Hub 查看这台托管实例，再安排维护。"
+            "可用更新：共 12 个，安全 2 个，缺陷修复 4 个，功能增强 5 个，其他 1 个\n"
+            "来源：OCI OS Management Hub · 对象：example-worker-01 · 事件：刷新软件清单"
+            " · 时间：2026-10-30 10:00:00 UTC · 系统：Oracle Linux 9.6 · 需要重启：是\n"
+            "安全公告：ELSA-2026-1000\n"
+            "软件包示例：openssl\n"
+            "下一步：先在 OCI OS Management Hub 查看这台实例，再安排维护。"
         ))
 
     def test_translations_match_the_texts_in_use(self):
@@ -1271,7 +1278,7 @@ class MessageLanguageTests(unittest.TestCase):
     def test_every_label_is_translated(self):
         for sample in self._samples():
             _, _, message, _, _, _ = self._render("zh-Hans", *sample)
-            self.assertNotRegex(message, r"(?m)(?:^| · )[a-z_]+: ")
+            self.assertNotRegex(message, r"(?m)(?:^| · )[a-z_]+(?:: |：)")
 
     def test_language_does_not_change_tag_priority_or_click(self):
         for sample in self._samples():
