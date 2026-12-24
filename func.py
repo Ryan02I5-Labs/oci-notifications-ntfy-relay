@@ -60,6 +60,7 @@ ALERTMANAGER_ROUTE_SUFFIX = "/alertmanager"
 # (https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-format.htm).
 ALARM_RESOLVED_TYPES = {"OK", "FIRING_TO_OK"}
 ALARM_RESET_TYPE = "RESET"
+ALARM_MESSAGE_TYPES = {"OK_TO_FIRING", "FIRING_TO_OK", "REPEAT", ALARM_RESET_TYPE}
 # Machine architecture of this container (x86_64 or aarch64). On a
 # GENERIC_X86_ARM application OCI Functions picks the architecture per
 # container, and Oracle asks function owners to log it to confirm the function
@@ -139,7 +140,8 @@ DISPLAY_ZONE = _display_zone()
 
 # Words this relay adds to a message, by language tag (BCP 47, https://www.rfc-editor.org/rfc/rfc5646).
 # The key is the English text, so a missing entry falls back to English. Values copied
-# from a payload (names, severities, states, run statuses) are not translated.
+# from a payload (names, severities, run statuses) are not translated, except the four
+# alarm message types, which are fixed words of the Alarm Message Format.
 TRANSLATIONS = {
     "zh-Hans": {
         # Titles
@@ -165,6 +167,13 @@ TRANSLATIONS = {
         "time": "时间",
         "event": "事件",
         "object": "对象",
+        # OCI Alarm: message types, and the line in front of the text of an alarm that ended
+        "OK_TO_FIRING": "触发中",
+        "REPEAT": "触发中（重复提醒）",
+        "FIRING_TO_OK": "已恢复",
+        "The alarm has recovered. Its text from when it fired:": "告警已恢复。以下是触发时的说明：",
+        "The alarm ended because its metric stopped reporting; check that the resource is healthy. Its text from when it fired:":
+            "告警已结束：指标不再上报，请确认资源是否正常。以下是触发时的说明：",
         # OCI Alarm and Alertmanager
         "alarm_url": "告警链接",
         "alert": "告警",
@@ -920,10 +929,13 @@ def _format_message(raw_text: str) -> NotificationMessage:
     ))
     click = _pick(alarm_metadata.get("alarmUrl"))
     normalized_state = lifecycle.upper() if lifecycle else "EVENT"
+    state = ""
+    if lifecycle:
+        state = _t(normalized_state) if normalized_state in ALARM_MESSAGE_TYPES else normalized_state
     meta = _meta_line(
         "OCI Alarm",
         ("severity", severity),
-        ("state", normalized_state if lifecycle else ""),
+        ("state", state),
         ("region", region),
         ("time", _display_time(timestamp) if timestamp else ""),
     )
@@ -942,11 +954,22 @@ def _format_message(raw_text: str) -> NotificationMessage:
         # RESET means the alarm is back to OK because the firing metric stream
         # went missing; Oracle asks to check the resource. Publish it at ntfy's
         # default priority: below a firing alarm, but not silent like a recovery.
-        tag = "warning"
+        tag = "information_source"
     elif severity.upper() in {"CRITICAL", "ERROR"}:
         tag = "rotating_light"
     elif severity.upper() == "INFO":
         tag = "information_source"
+
+    # An alarm has one body for all its messages and no conditional syntax, so the
+    # text of an ended alarm still describes the problem as present. Keep it, as
+    # Grafana's and Alertmanager's default templates do, and say first that it is over.
+    if summary and resolved:
+        lines.insert(0, _t("The alarm has recovered. Its text from when it fired:"))
+    elif summary and normalized_state == ALARM_RESET_TYPE:
+        lines.insert(0, _t(
+            "The alarm ended because its metric stopped reporting; check that the resource is healthy."
+            " Its text from when it fired:"
+        ))
 
     # RESET is neither firing nor recovered (Oracle: the metric stream went
     # missing), so the title says so instead of a severity word.

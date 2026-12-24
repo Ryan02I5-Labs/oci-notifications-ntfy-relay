@@ -91,6 +91,7 @@ Body:   <human-readable explanation>
   same tag that sets the priority. An OCI alarm in `RESET` says `RESET` and is
   published at the default priority 3: the alarm ended because its metric data
   stopped, so it ranks below a firing alarm but is not silent like a recovery.
+  Its tag is `information_source`.
   ntfy shows the tag's emoji in front of the title, so titles carry none.
 - An HCP Terraform title puts the reason before the workspace, because a phone
   cuts long titles at the end: `WARNING · Run Needs Attention · <workspace>`.
@@ -107,6 +108,15 @@ Body:   <human-readable explanation>
 - The explanation is the alarm body, the Cloud Guard problem description, the
   HCP Terraform run message, or the OSMH update counts. When an OCI alarm has
   no body, the metadata line comes first and the raw payload follows it.
+- An OCI alarm has one body for all its messages, so the body of an ended alarm
+  still describes the problem as present. The relay keeps it and puts one line
+  in front: the alarm has recovered, or it ended because its metric stopped
+  reporting and the resource needs a look.
+- To name the affected resource, put a dimension in the alarm's own text, such
+  as `{{{dimensions.node}}}` in `notification_title`, and split notifications per
+  metric stream
+  ([split messages](https://docs.oracle.com/en-us/iaas/Content/Monitoring/Tasks/split-messages.htm)):
+  in a grouped message OCI shows only the first value.
 - Logs record the formatter of every published message (`formatter`, such as
   `format_message` for OCI alarms), so per-source counts do not depend on the
   title wording.
@@ -123,12 +133,13 @@ Chinese: the state word in the title, field names, and fixed sentences.
 
 ```text
 CRITICAL · <what is affected>       紧急 · <what is affected>
-source: OCI Alarm · state: FIRING   来源: OCI Alarm · 状态: FIRING
+source: OCI Alarm · state: RESET    来源: OCI Alarm · 状态: 已结束（无数据）
 ```
 
 - Text from the notification stays as the source sent it: alarm titles and
-  bodies, resource names, severities, states and run statuses. Logs stay in
-  English, except that a logged title is the title that was sent.
+  bodies, resource names, severities and run statuses. The alarm message types
+  (`OK_TO_FIRING`, `FIRING_TO_OK`, `REPEAT`, `RESET`) are translated. Logs stay
+  in English, except that a logged title is the title that was sent.
 - Tags, priorities, the click URL and the duplicate check do not depend on it.
 - `LANG` and `LC_ALL` have no effect.
 

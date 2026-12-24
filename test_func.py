@@ -593,7 +593,7 @@ class FormatMessageTests(unittest.TestCase):
         title, _, _, tag, priority, _ = func._format_message(json.dumps(self._raw_alarm("RESET", "OK")))
 
         self.assertEqual(title, "RESET · example | ntfy-relay | Relay Errors")
-        self.assertEqual(tag, "warning")
+        self.assertEqual(tag, "information_source")
         self.assertEqual(priority, "3")
 
     def test_reset_message_drops_unresolved_dynamic_variables(self):
@@ -604,7 +604,7 @@ class FormatMessageTests(unittest.TestCase):
         _, _, message, _, _, _ = func._format_message(json.dumps(payload))
 
         self.assertNotIn("{{", message)
-        self.assertEqual(message.splitlines()[0], "Trigger: HostDriftCount > 0 for a node | 2026-12-02T03:55:00Z.")
+        self.assertEqual(message.splitlines()[1], "Trigger: HostDriftCount > 0 for a node | 2026-12-02T03:55:00Z.")
 
     def test_body_of_only_unresolved_variables_falls_back_to_alarm_summary(self):
         payload = self._raw_alarm("RESET", "OK")
@@ -613,7 +613,7 @@ class FormatMessageTests(unittest.TestCase):
 
         _, _, message, _, _, _ = func._format_message(json.dumps(payload))
 
-        self.assertEqual(message.splitlines()[0], "Host drift at 2026-12-02T03:55:00Z")
+        self.assertEqual(message.splitlines()[1], "Host drift at 2026-12-02T03:55:00Z")
         self.assertNotIn("alarmMetaData", message)
 
     def test_drop_unresolved_variables_keeps_other_text(self):
@@ -644,8 +644,8 @@ class FormatMessageTests(unittest.TestCase):
         _, _, message, _, _, _ = func._format_message(json.dumps(payload))
 
         self.assertNotIn("{", message)
-        self.assertNotIn("}", message.splitlines()[0])
-        self.assertEqual(message.splitlines()[0], "Trigger: HostDriftCount > 0 for a node | 2026-12-02T03:55:00Z.")
+        self.assertNotIn("}", message)
+        self.assertEqual(message.splitlines()[1], "Trigger: HostDriftCount > 0 for a node | 2026-12-02T03:55:00Z.")
 
     def test_sequence_id_follows_oracle_dedupe_identity(self):
         firing = json.dumps(self._raw_alarm("OK_TO_FIRING", "FIRING"))
@@ -1118,6 +1118,7 @@ class MessageLanguageTests(unittest.TestCase):
         yield func._format_message, {**alarm("OK_TO_FIRING", "FIRING"), "region": "ap-osaka-1"}, None
         yield func._format_message, alarm("FIRING_TO_OK", "OK"), None
         yield func._format_message, alarm("RESET", "OK"), None
+        yield func._format_message, alarm("REPEAT", "FIRING"), None
         yield func._format_message, {"body": "text"}, None
 
         osmh = "com.oraclecloud.osmh."
@@ -1190,9 +1191,35 @@ class MessageLanguageTests(unittest.TestCase):
         self.assertEqual(decoded_header(header_title), title)
         self.assertEqual(message, (
             "ntfy relay function returned errors.\n"
-            "来源: OCI Alarm · 级别: CRITICAL · 状态: OK_TO_FIRING · 区域: ap-osaka-1 · 时间: 2026-10-30 10:00:00 UTC\n"
+            "来源: OCI Alarm · 级别: CRITICAL · 状态: 触发中 · 区域: ap-osaka-1 · 时间: 2026-10-30 10:00:00 UTC\n"
             "告警链接: https://cloud.oracle.com/monitoring/alarms/example"
         ))
+
+    def test_ended_oci_alarm_says_so_before_the_text_of_the_firing_alarm(self):
+        alarm = FormatMessageTests._raw_alarm
+        for language, message_type, first_line, state in (
+            ("en", "FIRING_TO_OK", "The alarm has recovered. Its text from when it fired:", "state: FIRING_TO_OK"),
+            ("en", "RESET", "The alarm ended because its metric stopped reporting; check that the resource is healthy."
+             " Its text from when it fired:", "state: RESET"),
+            ("zh-Hans", "FIRING_TO_OK", "告警已恢复。以下是触发时的说明：", "状态: 已恢复"),
+            ("zh-Hans", "RESET", "告警已结束：指标不再上报，请确认资源是否正常。以下是触发时的说明：", "状态: 已结束（无数据）"),
+        ):
+            with self.subTest(language=language, type=message_type):
+                message = self._render(language, func._format_message, alarm(message_type, "OK"), None)[2]
+                self.assertEqual(message.splitlines()[:2], [first_line, "ntfy relay function returned errors."])
+                self.assertIn(f" · {state} · ", message)
+
+        for message_type, state in (("OK_TO_FIRING", "触发中"), ("REPEAT", "触发中（重复提醒）")):
+            with self.subTest(type=message_type):
+                message = self._render("zh-Hans", func._format_message, alarm(message_type, "FIRING"), None)[2]
+                self.assertEqual(message.splitlines()[0], "ntfy relay function returned errors.")
+                self.assertIn(f" · 状态: {state} · ", message)
+
+    def test_unresolved_dimension_is_dropped_from_the_alarm_title(self):
+        payload = FormatMessageTests._raw_alarm("RESET", "OK")
+        payload["title"] = "example | hosts | Drift | {{{dimensions.node}}}"
+        title = self._render("en", func._format_message, payload, None)[0]
+        self.assertEqual(title, "RESET · example | hosts | Drift")
 
     def test_osmh_in_both_languages(self):
         payload = {
