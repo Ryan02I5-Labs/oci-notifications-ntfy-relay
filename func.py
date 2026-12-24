@@ -423,7 +423,7 @@ def _drop_unresolved_variables(text: str) -> str:
             lines.append(line)
             continue
         parts = [re.sub(r"\s{2,}", " ", part).strip() for part in SEPARATOR.split(UNRESOLVED_VARIABLE.sub("", line))]
-        lines.append(" | ".join(part for part in parts if part.strip(" .,;:")))
+        lines.append(" | ".join(part for part in parts if part.strip(" .,;:。，；：")))
     return "\n".join(lines)
 
 
