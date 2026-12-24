@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import hmac
 import io
@@ -13,6 +14,7 @@ MODULE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(MODULE_DIR))
 
 import func  # noqa: E402
+from fdk.context import InvokeContext  # noqa: E402
 
 
 class FormatMessageTests(unittest.TestCase):
@@ -50,12 +52,12 @@ class FormatMessageTests(unittest.TestCase):
     }
 
     def test_identifies_cloud_guard_event_by_event_type(self):
-        self.assertTrue(func._is_cloud_guard_event(json.dumps(self.CLOUD_GUARD_EVENT)))
-        self.assertFalse(func._is_cloud_guard_event(json.dumps({"eventType": "com.oraclecloud.osmh.createevent.exploitattempt"})))
-        self.assertFalse(func._is_osmh_event(json.dumps(self.CLOUD_GUARD_EVENT)))
+        self.assertTrue(func._is_cloud_guard_event(self.CLOUD_GUARD_EVENT))
+        self.assertFalse(func._is_cloud_guard_event({"eventType": "com.oraclecloud.osmh.createevent.exploitattempt"}))
+        self.assertFalse(func._is_osmh_event(self.CLOUD_GUARD_EVENT))
 
     def test_formats_cloud_guard_problem_detected(self):
-        title, message, tag, priority, click = func._format_cloud_guard_message(json.dumps(self.CLOUD_GUARD_EVENT))
+        title, message, tag, priority, click = func._format_cloud_guard_message(self.CLOUD_GUARD_EVENT)
 
         self.assertEqual(title, "CRITICAL · Bucket is public")
         lines = message.splitlines()
@@ -73,17 +75,17 @@ class FormatMessageTests(unittest.TestCase):
     def test_formats_cloud_guard_high_and_resolved_events(self):
         high = json.loads(json.dumps(self.CLOUD_GUARD_EVENT))
         high["data"]["additionalDetails"]["riskLevel"] = "HIGH"
-        _, _, tag, priority, _ = func._format_cloud_guard_message(json.dumps(high))
+        _, _, tag, priority, _ = func._format_cloud_guard_message(high)
         self.assertEqual((tag, priority), ("warning", "4"))
 
         remediated = json.loads(json.dumps(self.CLOUD_GUARD_EVENT))
         remediated["eventType"] = "com.oraclecloud.cloudguard.problemremediated"
-        title, _, tag, priority, _ = func._format_cloud_guard_message(json.dumps(remediated))
+        title, _, tag, priority, _ = func._format_cloud_guard_message(remediated)
         self.assertEqual(title, "RESOLVED · Bucket is public")
         self.assertEqual((tag, priority), ("white_check_mark", "2"))
 
         dismissed = {**self.CLOUD_GUARD_EVENT, "eventType": "com.oraclecloud.cloudguard.problemdismissed"}
-        self.assertEqual(func._format_cloud_guard_message(json.dumps(dismissed))[0], "DISMISSED · Bucket is public")
+        self.assertEqual(func._format_cloud_guard_message(dismissed)[0], "DISMISSED · Bucket is public")
 
     def test_verifies_hcp_signature_against_exact_request_body(self):
         token = "test-token"
@@ -102,7 +104,7 @@ class FormatMessageTests(unittest.TestCase):
             "eventType": "com.oraclecloud.osmh.refreshsoftwareonmanagedinstance",
         }
 
-        self.assertTrue(func._is_osmh_event(json.dumps(payload)))
+        self.assertTrue(func._is_osmh_event(payload))
 
     def test_credential_headers_add_cloudflare_access_only_when_configured(self):
         self.assertEqual(func._credential_headers("token-123", "", ""), {"Authorization": "Bearer token-123"})
@@ -147,7 +149,7 @@ class FormatMessageTests(unittest.TestCase):
                 }
             ],
         }
-        title, message, tag, priority, click = func._format_hcp_message(json.dumps(payload))
+        title, message, tag, priority, click = func._format_hcp_message(payload)
 
         self.assertEqual(title, "TEST NOTIFICATION · example notification")
         self.assertEqual(message.splitlines()[:2], [
@@ -172,7 +174,7 @@ class FormatMessageTests(unittest.TestCase):
             "vcs_branch_name": "main",
             "vcs_commit_sha": "067da5131047408ebf88a329b8eba5a5b373cf8b",
         }
-        title, message, tag, priority, click = func._format_hcp_message(json.dumps(payload))
+        title, message, tag, priority, click = func._format_hcp_message(payload)
 
         # No notifications[].message in this payload, so the run status is the reason.
         self.assertEqual(title, "COMPLETED · planned_and_finished · example-workspace")
@@ -203,7 +205,7 @@ class FormatMessageTests(unittest.TestCase):
                 }
             ),
         }
-        title, message, tag, priority, click = func._format_message(json.dumps(payload))
+        title, message, tag, priority, click = func._format_message(payload)
 
         self.assertEqual(title, "CRITICAL · example | server | Backup Freshness")
         lines = message.splitlines()
@@ -241,7 +243,7 @@ class FormatMessageTests(unittest.TestCase):
                 "package_examples": ["kernel-uek", "kernel-uek-core", "ksplice-tools"],
             },
         ):
-            title, message, tag, priority, click = func._format_osmh_message(json.dumps(payload))
+            title, message, tag, priority, click = func._format_osmh_message(payload, {})
 
         self.assertEqual(title, "INFO · example-worker-01: Refresh software inventory")
         lines = message.splitlines()
@@ -284,7 +286,7 @@ class FormatMessageTests(unittest.TestCase):
                 "os_version": "9",
             },
         ):
-            title, message, tag, priority, click = func._format_osmh_message(json.dumps(payload))
+            title, message, tag, priority, click = func._format_osmh_message(payload, {})
 
         self.assertEqual(title, "COMPLETED · example-server-osa1-01: Refresh software inventory")
         self.assertIn("updates: 0 total, 0 security", message)
@@ -308,7 +310,7 @@ class FormatMessageTests(unittest.TestCase):
             "_get_osmh_managed_instance_summary",
             side_effect=RuntimeError("permission denied"),
         ):
-            title, message, tag, priority, click = func._format_osmh_message(json.dumps(payload))
+            title, message, tag, priority, click = func._format_osmh_message(payload, {})
 
         self.assertEqual(title, "CRITICAL · example-edge-osa1-01: Exploit attempt")
         self.assertEqual(message.splitlines()[0], "Exploit attempt")
@@ -320,11 +322,13 @@ class FormatMessageTests(unittest.TestCase):
         self.assertEqual(priority, "5")
         self.assertEqual(click, "")
 
+    CLIENT_OPTIONS = {"config": {}, "signer": "rp-signer", "timeout": (1, 1), "retry_strategy": None}
+
     def test_get_osmh_managed_instance_summary_uses_list_classification_type(self):
         calls = {}
 
         class FakeClient:
-            def __init__(self, config, signer, timeout):
+            def __init__(self, config, signer, timeout, retry_strategy):
                 calls["config"] = config
                 calls["signer"] = signer
                 calls["timeout"] = timeout
@@ -363,17 +367,12 @@ class FormatMessageTests(unittest.TestCase):
                 )
 
         with patch.object(
-            func.oci.auth.signers,
-            "get_resource_principals_signer",
-            return_value="rp-signer",
-            create=True,
-        ), patch.object(
             func.oci,
             "os_management_hub",
             types.SimpleNamespace(ManagedInstanceClient=FakeClient),
             create=True,
         ):
-            summary = func._get_osmh_managed_instance_summary("ocid1.instance.oc1.ap-osaka-1.example")
+            summary = func._get_osmh_managed_instance_summary("ocid1.instance.oc1.ap-osaka-1.example", self.CLIENT_OPTIONS)
 
         self.assertEqual(summary["display_name"], "example-worker-01")
         self.assertEqual(summary["updates_available"], 12)
@@ -382,11 +381,41 @@ class FormatMessageTests(unittest.TestCase):
         self.assertEqual(calls["managed_instance_id"], "ocid1.instance.oc1.ap-osaka-1.example")
         self.assertEqual(calls["errata_kwargs"]["classification_type"], ["SECURITY"])
         self.assertEqual(calls["package_kwargs"]["classification_type"], ["SECURITY"])
-        self.assertEqual(calls["timeout"], func.OCI_CLIENT_TIMEOUT)
+        self.assertEqual(calls["signer"], "rp-signer")
+
+    def test_get_osmh_managed_instance_summary_reads_sdk_models_with_unset_fields(self):
+        models = func.oci.os_management_hub.models
+
+        class FakeClient:
+            def __init__(self, **kwargs):
+                pass
+
+            def get_managed_instance(self, managed_instance_id):
+                return types.SimpleNamespace(data=models.ManagedInstance(display_name="example-worker-01", updates_available=3))
+
+            def list_managed_instance_updatable_packages(self, **kwargs):
+                packages = [models.UpdatablePackageSummary(name="openssl"), models.UpdatablePackageSummary()]
+                return types.SimpleNamespace(data=models.UpdatablePackageCollection(items=packages))
+
+        with patch.object(func.oci.os_management_hub, "ManagedInstanceClient", FakeClient):
+            summary = func._get_osmh_managed_instance_summary("ocid1.instance.oc1.ap-osaka-1.example", self.CLIENT_OPTIONS)
+
+        self.assertEqual(summary, {
+            "display_name": "example-worker-01",
+            "updates_available": 3,
+            "security_updates_available": 0,
+            "bug_updates_available": 0,
+            "enhancement_updates_available": 0,
+            "other_updates_available": 0,
+            "reboot_required": False,
+            "os_name": "",
+            "os_version": "",
+            "package_examples": ["openssl"],
+        })
 
     def test_get_osmh_managed_instance_summary_keeps_base_fields_when_optional_enrich_fails(self):
         class FakeClient:
-            def __init__(self, config, signer, timeout):
+            def __init__(self, **kwargs):
                 pass
 
             def get_managed_instance(self, managed_instance_id):
@@ -411,17 +440,12 @@ class FormatMessageTests(unittest.TestCase):
                 raise RuntimeError("packages unavailable")
 
         with patch.object(
-            func.oci.auth.signers,
-            "get_resource_principals_signer",
-            return_value="rp-signer",
-            create=True,
-        ), patch.object(
             func.oci,
             "os_management_hub",
             types.SimpleNamespace(ManagedInstanceClient=FakeClient),
             create=True,
         ), patch.object(func, "_log_json") as log_json:
-            summary = func._get_osmh_managed_instance_summary("ocid1.instance.oc1.ap-osaka-1.example")
+            summary = func._get_osmh_managed_instance_summary("ocid1.instance.oc1.ap-osaka-1.example", self.CLIENT_OPTIONS)
 
         self.assertEqual(summary["display_name"], "example-worker-01")
         self.assertEqual(summary["updates_available"], 12)
@@ -464,7 +488,7 @@ class FormatMessageTests(unittest.TestCase):
             ],
         }
 
-        title, message, tag, priority, click = func._format_alertmanager_message(json.dumps(payload))
+        title, message, tag, priority, click = func._format_alertmanager_message(payload)
 
         self.assertEqual(title, "Alertmanager | FIRING | KubePodCrashLooping | monitoring/loki-0")
         self.assertIn("source: Alertmanager", message)
@@ -489,7 +513,7 @@ class FormatMessageTests(unittest.TestCase):
             ],
         }
 
-        _, message, _, _, click = func._format_alertmanager_message(json.dumps(payload))
+        _, message, _, _, click = func._format_alertmanager_message(payload)
 
         self.assertEqual(click, "http://kps-prometheus.monitoring:9090/graph?g0.expr=vector%281%29")
         self.assertIn("graph: http://kps-prometheus.monitoring:9090/graph?g0.expr=vector%281%29", message)
@@ -525,7 +549,7 @@ class FormatMessageTests(unittest.TestCase):
         }
 
     def test_formats_raw_alarm_firing_with_body_and_alarm_url(self):
-        title, message, tag, priority, click = func._format_message(json.dumps(self._raw_alarm("OK_TO_FIRING", "FIRING")))
+        title, message, tag, priority, click = func._format_message(self._raw_alarm("OK_TO_FIRING", "FIRING"))
 
         self.assertEqual(title, "CRITICAL · example | ntfy-relay | Relay Errors")
         self.assertEqual(message.splitlines()[0], "ntfy relay function returned errors.")
@@ -537,19 +561,19 @@ class FormatMessageTests(unittest.TestCase):
 
     def test_alarm_without_body_puts_metadata_before_raw_payload(self):
         payload = {"title": "example | server | Disk", "body": json.dumps({"severity": "WARNING", "status": "FIRING"})}
-        _, message, _, _, _ = func._format_message(json.dumps(payload))
+        _, message, _, _, _ = func._format_message(payload)
 
         self.assertTrue(message.splitlines()[0].startswith("source: OCI Alarm · "))
 
     def test_formats_raw_alarm_recovery_as_resolved(self):
-        title, _, tag, priority, _ = func._format_message(json.dumps(self._raw_alarm("FIRING_TO_OK", "OK")))
+        title, _, tag, priority, _ = func._format_message(self._raw_alarm("FIRING_TO_OK", "OK"))
 
         self.assertEqual(title, "RESOLVED · example | ntfy-relay | Relay Errors")
         self.assertEqual(tag, "white_check_mark")
         self.assertEqual(priority, "2")
 
     def test_formats_raw_alarm_reset_below_a_firing_alarm(self):
-        title, _, tag, priority, _ = func._format_message(json.dumps(self._raw_alarm("RESET", "OK")))
+        title, _, tag, priority, _ = func._format_message(self._raw_alarm("RESET", "OK"))
 
         self.assertEqual(title, "RESET · example | ntfy-relay | Relay Errors")
         self.assertEqual(tag, "information_source")
@@ -560,7 +584,7 @@ class FormatMessageTests(unittest.TestCase):
         payload["body"] = "Trigger: HostDriftCount > 0 for a node | {{metricValues}} | 2026-12-02T03:55:00Z."
         payload["alarmMetaData"][0]["alarmSummary"] = "Host drift at 2026-12-02T03:55:00Z | {{metricValues}}"
 
-        _, message, _, _, _ = func._format_message(json.dumps(payload))
+        _, message, _, _, _ = func._format_message(payload)
 
         self.assertNotIn("{{", message)
         self.assertEqual(message.splitlines()[1], "Trigger: HostDriftCount > 0 for a node | 2026-12-02T03:55:00Z.")
@@ -570,7 +594,7 @@ class FormatMessageTests(unittest.TestCase):
         payload["body"] = "{{metricValues}}"
         payload["alarmMetaData"][0]["alarmSummary"] = "Host drift at 2026-12-02T03:55:00Z | {{metricValues}}"
 
-        _, message, _, _, _ = func._format_message(json.dumps(payload))
+        _, message, _, _, _ = func._format_message(payload)
 
         self.assertEqual(message.splitlines()[1], "Host drift at 2026-12-02T03:55:00Z")
         self.assertNotIn("alarmMetaData", message)
@@ -600,22 +624,22 @@ class FormatMessageTests(unittest.TestCase):
         payload = self._raw_alarm("RESET", "OK")
         payload["body"] = "Trigger: HostDriftCount > 0 for a node | {{{metricValues}}} | 2026-12-02T03:55:00Z."
 
-        _, message, _, _, _ = func._format_message(json.dumps(payload))
+        _, message, _, _, _ = func._format_message(payload)
 
         self.assertNotIn("{", message)
         self.assertNotIn("}", message)
         self.assertEqual(message.splitlines()[1], "Trigger: HostDriftCount > 0 for a node | 2026-12-02T03:55:00Z.")
 
     def test_sequence_id_follows_oracle_dedupe_identity(self):
-        firing = json.dumps(self._raw_alarm("OK_TO_FIRING", "FIRING"))
+        firing = self._raw_alarm("OK_TO_FIRING", "FIRING")
         later = self._raw_alarm("OK_TO_FIRING", "FIRING")
         later["timestampEpochMillis"] = 1793354460000
-        recovered = json.dumps(self._raw_alarm("FIRING_TO_OK", "OK"))
+        recovered = self._raw_alarm("FIRING_TO_OK", "OK")
 
         sequence_id = func._sequence_id(firing)
         self.assertRegex(sequence_id, r"^[-_A-Za-z0-9]{1,64}$")
         self.assertEqual(sequence_id, func._sequence_id(firing))
-        self.assertNotEqual(sequence_id, func._sequence_id(json.dumps(later)))
+        self.assertNotEqual(sequence_id, func._sequence_id(later))
         self.assertNotEqual(sequence_id, func._sequence_id(recovered))
 
     def test_sequence_id_accepts_both_documented_spellings_of_the_dedupe_key(self):
@@ -623,17 +647,15 @@ class FormatMessageTests(unittest.TestCase):
         reference = dict(example)
         reference["dedupekey"] = reference.pop("dedupeKey")
 
-        self.assertRegex(func._sequence_id(json.dumps(example)), r"^oci-[0-9a-f]{40}$")
-        self.assertEqual(func._sequence_id(json.dumps(example)), func._sequence_id(json.dumps(reference)))
+        self.assertRegex(func._sequence_id(example), r"^oci-[0-9a-f]{40}$")
+        self.assertEqual(func._sequence_id(example), func._sequence_id(reference))
 
     def test_sequence_id_uses_event_id_and_skips_payloads_without_identity(self):
-        event = func._sequence_id(json.dumps({"eventType": "com.oraclecloud.cloudguard.problemdetected", "eventID": "e-1"}))
+        event = func._sequence_id({"eventType": "com.oraclecloud.cloudguard.problemdetected", "eventID": "e-1"})
         self.assertRegex(event, r"^oci-[0-9a-f]{40}$")
-        self.assertNotEqual(event, func._sequence_id(json.dumps({"eventID": "e-2"})))
-        self.assertEqual(func._sequence_id(json.dumps({"title": "x", "body": "y"})), "")
-        self.assertEqual(func._sequence_id(json.dumps({"dedupeKey": "k", "timestampEpochMillis": True})), "")
-        self.assertEqual(func._sequence_id("not json"), "")
-        self.assertEqual(func._sequence_id("[]"), "")
+        self.assertNotEqual(event, func._sequence_id({"eventID": "e-2"}))
+        self.assertEqual(func._sequence_id({"title": "x", "body": "y"}), "")
+        self.assertEqual(func._sequence_id({"dedupeKey": "k", "timestampEpochMillis": True}), "")
 
 
     def test_formats_hcp_official_payload_status_from_notifications(self):
@@ -656,7 +678,7 @@ class FormatMessageTests(unittest.TestCase):
                 }
             ],
         }
-        title, message, tag, priority, _ = func._format_hcp_message(json.dumps(payload))
+        title, message, tag, priority, _ = func._format_hcp_message(payload)
 
         # The reason comes first, in HCP's own wording (notifications[].message).
         self.assertEqual(title, "COMPLETED · Run Applied · example-workspace")
@@ -664,12 +686,32 @@ class FormatMessageTests(unittest.TestCase):
         self.assertEqual(tag, "white_check_mark")
         self.assertEqual(priority, "2")
 
+    def test_hcp_workspace_event_names_the_workspace(self):
+        # Shape from HashiCorp's workspace notification payload reference.
+        payload = {
+            "payload_version": "2",
+            "notification_configuration_id": "nc-example",
+            "trigger_scope": "assessment",
+            "trigger": "assessment:drifted",
+            "message": "Drift Detected",
+            "details": {"workspace_name": "example-workspace", "organization_name": "example-org"},
+        }
+        title, message, tag, priority, _ = func._format_hcp_message(payload)
+
+        self.assertEqual(title, "INFO · example-workspace")
+        self.assertEqual(message.splitlines(), [
+            "Drift Detected",
+            "source: HCP Terraform · trigger: assessment:drifted",
+            "organization: example-org",
+        ])
+        self.assertEqual((tag, priority), ("information_source", "2"))
+
     def test_hcp_needs_attention_trigger_wins_over_planned_status(self):
         payload = {
             "workspace_name": "example-workspace",
             "notifications": [{"trigger": "run:needs_attention", "run_status": "planned", "message": "Run Needs Attention"}],
         }
-        title, _, tag, priority, _ = func._format_hcp_message(json.dumps(payload))
+        title, _, tag, priority, _ = func._format_hcp_message(payload)
 
         self.assertEqual(title, "NEEDS CONFIRMATION · example-workspace")
         self.assertEqual(tag, "hourglass_flowing_sand")
@@ -686,7 +728,7 @@ class FormatMessageTests(unittest.TestCase):
                 "message": "Cost Estimated - Needs Confirmation",
             }],
         }
-        title, message, tag, priority, click = func._format_hcp_message(json.dumps(payload))
+        title, message, tag, priority, click = func._format_hcp_message(payload)
 
         self.assertEqual(title, "NEEDS CONFIRMATION · example-workspace")
         lines = message.splitlines()
@@ -702,7 +744,7 @@ class FormatMessageTests(unittest.TestCase):
             "workspace_name": "example-workspace",
             "notifications": [{"trigger": "run:errored", "run_status": "errored", "message": "Run Errored"}],
         }
-        title, _, tag, priority, _ = func._format_hcp_message(json.dumps(payload))
+        title, _, tag, priority, _ = func._format_hcp_message(payload)
 
         self.assertEqual(title, "CRITICAL · Run Errored · example-workspace")
         self.assertEqual((tag, priority), ("rotating_light", "5"))
@@ -715,7 +757,7 @@ class FormatMessageTests(unittest.TestCase):
         }
         summary = {"display_name": "example-worker-01", "updates_available": 0}
         with patch.object(func, "_get_osmh_managed_instance_summary", return_value=summary):
-            _, _, tag, priority, _ = func._format_osmh_message(json.dumps(event))
+            _, _, tag, priority, _ = func._format_osmh_message(event, {})
 
         self.assertEqual(tag, "warning")
         self.assertEqual(priority, "4")
@@ -734,7 +776,7 @@ class FormatMessageTests(unittest.TestCase):
                 {"labels": {"namespace": "monitoring", "pod": "b-0"}, "annotations": {"summary": "b-0 is crash looping"}},
             ],
         }
-        _, message, _, _, _ = func._format_alertmanager_message(json.dumps(payload))
+        _, message, _, _, _ = func._format_alertmanager_message(payload)
 
         self.assertIn("a-0 is crash looping", message)
         self.assertIn("alerts: 2", message)
@@ -759,26 +801,26 @@ class FormatMessageTests(unittest.TestCase):
         finally:
             root.setLevel(previous)
 
-    def test_oci_clients_use_bounded_timeouts(self):
-        seen = {}
+    def test_oci_retries_end_before_the_function_times_out(self):
+        clock = [0.0]
+        attempts = []
 
-        class FakeSecretsClient:
-            def __init__(self, config, signer, timeout):
-                seen["timeout"] = timeout
+        def failing_call(seconds, error):
+            attempts.append(clock[0])
+            clock[0] += seconds
+            raise error
 
-            def get_secret_bundle_by_name(self, **kwargs):
-                content = types.SimpleNamespace(content="dmFsdWU=")
-                return types.SimpleNamespace(data=types.SimpleNamespace(secret_bundle_content=content))
-
-        fake_oci = types.SimpleNamespace(
-            auth=types.SimpleNamespace(signers=types.SimpleNamespace(get_resource_principals_signer=object)),
-            secrets=types.SimpleNamespace(SecretsClient=FakeSecretsClient),
-        )
-        with patch.object(func, "oci", fake_oci):
-            self.assertEqual(func._get_secret_value("vault", "name"), "value")
-
-        self.assertEqual(seen["timeout"], func.OCI_CLIENT_TIMEOUT)
-        self.assertLess(sum(func.OCI_CLIENT_TIMEOUT), 30)
+        unavailable = func.oci.exceptions.ServiceError(503, "ServiceUnavailable", {}, "unavailable")
+        no_answer = func.oci.exceptions.RequestException("read timed out")
+        for seconds, error, expected in ((0, unavailable, 3), (sum(func.OCI_CLIENT_TIMEOUT), no_answer, 1)):
+            clock[0] = 0.0
+            attempts.clear()
+            with self.subTest(error=error), patch("time.time", lambda: clock[0]), patch(
+                "time.sleep", lambda wait: clock.__setitem__(0, clock[0] + wait)
+            ), self.assertRaises(type(error)):
+                func.OCI_RETRY_STRATEGY.make_retrying_call(failing_call, seconds, error)
+            self.assertEqual(len(attempts), expected)
+            self.assertLess(attempts[-1] + sum(func.OCI_CLIENT_TIMEOUT), 30)
 
 
 class HandlerTests(unittest.TestCase):
@@ -833,9 +875,31 @@ class HandlerTests(unittest.TestCase):
         def fake_response(ctx, response_data, headers, status_code):
             return {"status_code": status_code, "body": json.loads(response_data)}
 
+        self.oci_clients = oci_clients = []
+        secrets = self.SECRETS
+
+        class FakeSecretsClient:
+            def __init__(self, **options):
+                oci_clients.append(options)
+
+            def get_secret_bundle_by_name(self, secret_name, vault_id, stage):
+                content = base64.b64encode(secrets[secret_name].encode("utf-8")).decode("ascii")
+                return types.SimpleNamespace(
+                    data=types.SimpleNamespace(secret_bundle_content=types.SimpleNamespace(content=content))
+                )
+
+        class FakeManagedInstanceClient:
+            def __init__(self, **options):
+                oci_clients.append(options)
+
+            def get_managed_instance(self, managed_instance_id):
+                return types.SimpleNamespace(data=func.oci.os_management_hub.models.ManagedInstance(display_name="example-worker-01"))
+
         raw = body.encode("utf-8")
         with patch.dict(func.os.environ, self.ENV, clear=False), patch.object(
-            func, "_get_secret_value", side_effect=lambda vault_id, name: self.SECRETS[name]
+            func.oci.auth.signers, "get_resource_principals_signer", side_effect=object
+        ), patch.object(func.oci.secrets, "SecretsClient", FakeSecretsClient), patch.object(
+            func.oci.os_management_hub, "ManagedInstanceClient", FakeManagedInstanceClient
         ), patch.object(func, "requests", types.SimpleNamespace(post=fake_post, get=fake_get)), patch.object(
             func, "response", types.SimpleNamespace(Response=fake_response)
         ):
@@ -848,6 +912,54 @@ class HandlerTests(unittest.TestCase):
 
         self.assertEqual(result["status_code"], 401)
         self.assertEqual(published, [])
+
+    def test_oci_clients_share_one_signer_and_have_limits(self):
+        event = {
+            "eventType": "com.oraclecloud.osmh.refreshsoftwareonmanagedinstance",
+            "data": {"resourceId": "ocid1.instance.oc1..example"},
+        }
+        result, published = self._invoke(json.dumps(event))
+
+        self.assertEqual(result["status_code"], 200)
+        self.assertEqual(published[0]["title"], "COMPLETED · example-worker-01: Refresh software inventory")
+        self.assertEqual(len(self.oci_clients), 2)
+        self.assertIs(self.oci_clients[0]["signer"], self.oci_clients[1]["signer"])
+        for options in self.oci_clients:
+            self.assertEqual(options["timeout"], func.OCI_CLIENT_TIMEOUT)
+            self.assertIs(options["retry_strategy"], func.OCI_RETRY_STRATEGY)
+
+    def test_gateway_repeated_credential_header_is_rejected(self):
+        body = json.dumps({"status": "firing", "alerts": [{"labels": {"alertname": "X"}}]})
+        signature = hmac.new(b"hcp-hmac-key", body.encode("utf-8"), hashlib.sha512).hexdigest()
+        for url, name, value in (
+            ("/webhooks/hcp-terraform", "x-tfe-notification-signature", signature),
+            ("/webhooks/alertmanager", "authorization", "Bearer am-bearer"),
+        ):
+            for repeated, status in ((value, 200), ([value, value], 401)):
+                # Headers as the FDK reads them from an API Gateway invocation.
+                fn_headers = {"Fn-Intent": "httprequest", f"Fn-Http-H-{name}": repeated}
+                context = InvokeContext("app", "app", "fn", "fn", "call", headers={k.lower(): v for k, v in fn_headers.items()})
+                with self.subTest(url=url, status=status):
+                    result, published = self._invoke(body, request_url=url, headers=context.HTTPHeaders())
+                    self.assertEqual(result["status_code"], status)
+                    self.assertEqual(len(published), 1 if status == 200 else 0)
+
+    def test_text_that_is_not_a_json_object(self):
+        for body in ("plain text", "[1]"):
+            with self.subTest(body=body):
+                result, published = self._invoke(body)
+                self.assertEqual(result["status_code"], 200)
+                self.assertIn(body, published[0]["message"])
+                self.assertNotIn("sequence_id", published[0])
+
+                signature = hmac.new(b"hcp-hmac-key", body.encode("utf-8"), hashlib.sha512).hexdigest()
+                result, published = self._invoke(
+                    body,
+                    request_url="/webhooks/hcp-terraform",
+                    headers={"x-tfe-notification-signature": signature},
+                )
+                self.assertEqual(result["status_code"], 500)
+                self.assertEqual(published, [])
 
     def test_gateway_unknown_route_fails_closed(self):
         result, published = self._invoke("{}", request_url="/webhooks/other")
@@ -892,7 +1004,7 @@ class HandlerTests(unittest.TestCase):
 
         self.assertEqual(result["status_code"], 200)
         self.assertEqual([message["topic"] for message in published], ["secret-topic"])
-        self.assertEqual(published[0]["sequence_id"], func._sequence_id(alarm))
+        self.assertEqual(published[0]["sequence_id"], func._sequence_id(json.loads(alarm)))
         self.assertEqual(self.polls, [("https://ntfy.example.com/secret-topic/json", {"poll": "1", "since": "3h"})])
         self.assertEqual(self.poll_headers, [{"Authorization": "Bearer secret-token"}])
 
@@ -900,7 +1012,7 @@ class HandlerTests(unittest.TestCase):
         alarm = json.dumps(FormatMessageTests._raw_alarm("OK_TO_FIRING", "FIRING"))
         cached = "\n".join([
             json.dumps({"event": "message", "id": "a", "sequence_id": "a"}),
-            json.dumps({"event": "message", "id": "b", "sequence_id": func._sequence_id(alarm)}),
+            json.dumps({"event": "message", "id": "b", "sequence_id": func._sequence_id(json.loads(alarm))}),
         ])
 
         with self.assertLogs("ntfy-relay", level="INFO") as logs:
@@ -997,18 +1109,18 @@ class DisplayTimeTests(unittest.TestCase):
 
     def test_unknown_osmh_event_keeps_default_priority(self):
         payload = {"eventType": "com.oraclecloud.osmh.createevent.somethingnew", "data": {"resourceName": "node-1"}}
-        _, _, tag, priority, _ = func._format_osmh_message(json.dumps(payload))
+        _, _, tag, priority, _ = func._format_osmh_message(payload, {})
         self.assertEqual((tag, priority), ("information_source", "3"))
 
     def test_oci_alarm_time_is_shown_in_the_tz_zone(self):
         payload = FormatMessageTests._raw_alarm("OK_TO_FIRING", "FIRING")
-        _, message, _, _, _ = func._format_message(json.dumps(payload))
+        _, message, _, _, _ = func._format_message(payload)
         self.assertIn("time: 2026-10-30 19:00:00 JST", message)
 
     def test_info_alarm_is_informational_and_silent(self):
         payload = FormatMessageTests._raw_alarm("OK_TO_FIRING", "FIRING")
         payload["severity"] = "INFO"
-        _, _, tag, priority, _ = func._format_message(json.dumps(payload))
+        _, _, tag, priority, _ = func._format_message(payload)
         self.assertEqual((tag, priority), ("information_source", "2"))
 
     def test_alertmanager_shows_start_and_end_times(self):
@@ -1019,12 +1131,12 @@ class DisplayTimeTests(unittest.TestCase):
             "startsAt": "2026-11-16T07:00:00Z",
             "endsAt": "0001-01-01T00:00:00Z",
         }
-        _, message, _, _, _ = func._format_alertmanager_message(json.dumps({"status": "firing", "alerts": [alert]}))
+        _, message, _, _, _ = func._format_alertmanager_message({"status": "firing", "alerts": [alert]})
         self.assertIn("started: 2026-11-16 16:00:00 JST", message)
         self.assertNotIn("ended:", message)
 
         resolved = dict(alert, status="resolved", endsAt="2026-11-16T07:30:00Z")
-        _, message, _, _, _ = func._format_alertmanager_message(json.dumps({"status": "resolved", "alerts": [resolved]}))
+        _, message, _, _, _ = func._format_alertmanager_message({"status": "resolved", "alerts": [resolved]})
         self.assertIn("started: 2026-11-16 16:00:00 JST", message)
         self.assertIn("ended: 2026-11-16 16:30:00 JST", message)
 
@@ -1033,7 +1145,7 @@ class DisplayTimeTests(unittest.TestCase):
             return {"status": "resolved", "labels": {"alertname": "X"}, "annotations": {}, "startsAt": starts, "endsAt": ends}
 
         group = [alert("2026-11-16T07:00:00Z", "2026-11-16T07:30:00Z"), alert("2026-11-16T05:00:00Z", "2026-11-16T08:00:00Z")]
-        _, message, _, _, _ = func._format_alertmanager_message(json.dumps({"status": "resolved", "alerts": group}))
+        _, message, _, _, _ = func._format_alertmanager_message({"status": "resolved", "alerts": group})
         self.assertIn("started: 2026-11-16 14:00:00 JST", message)
         self.assertIn("ended: 2026-11-16 17:00:00 JST", message)
 
@@ -1126,7 +1238,6 @@ class MessageLanguageTests(unittest.TestCase):
         for trigger, status in (("run:needs_attention", "planned"), ("run:errored", "errored"), ("run:completed", "applied")):
             yield func._format_hcp_message, {**run, "notifications": [{"trigger": trigger, "run_status": status}]}, None
         yield func._format_hcp_message, {}, None
-        yield func._format_hcp_message, "", None
         verification = {"trigger": "verification", "notification_configuration_id": "nc-example"}
         yield func._format_hcp_message, {**run, **verification, "run_message": ""}, None
         yield func._format_hcp_message, {"trigger": "verification"}, None
@@ -1135,7 +1246,7 @@ class MessageLanguageTests(unittest.TestCase):
         with patch.object(func, "MESSAGE_LANGUAGE", language), patch.object(
             func, "_get_osmh_managed_instance_summary", return_value=summary
         ):
-            return formatter(json.dumps(payload) if payload != "" else "")
+            return formatter(payload, *([{}] if formatter is func._format_osmh_message else []))
 
     def test_oci_alarm_in_both_languages(self):
         payload = {**FormatMessageTests._raw_alarm("OK_TO_FIRING", "FIRING"), "region": "ap-osaka-1"}
