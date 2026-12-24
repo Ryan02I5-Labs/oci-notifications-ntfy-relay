@@ -26,8 +26,10 @@ keeps owning grouping.
 | HCP Terraform notifications | API Gateway route | Verifies `X-TFE-Notification-Signature` (HMAC-SHA512) and shows workspace, run status and links. |
 | Alertmanager webhooks | API Gateway route ending in `/alertmanager` | Verifies a bearer token and shows status, alert name, scope and runbook. |
 
-Each message sets the ntfy `Title`, `Tags`, `Priority` and, when there is a
-next hop, `Click` header. Priority follows the
+The relay publishes each message
+[as JSON](https://docs.ntfy.sh/publish/#publish-as-json) with a title, a tag, a
+priority and, when there is a next hop, a click URL. Text beyond ntfy's default
+message size of 4,096 bytes is cut. Priority follows the
 [ntfy priority scale](https://docs.ntfy.sh/publish/#message-priority): 5 for
 critical, 4 for warnings, 2 (silent) for recoveries, for HCP Terraform runs that
 wait for confirmation, and for informational messages such as an OCI alarm with
@@ -46,7 +48,7 @@ cold start, so one alarm can invoke the function twice. Following Oracle's
 [duplicate-processing guidance](https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationbestpractices.htm),
 the relay derives an identity from `dedupeKey` + `timestampEpochMillis` (+ `type`)
 for alarms and from `eventID` for events, and publishes it as the ntfy
-[sequence ID](https://docs.ntfy.sh/publish/) (`X-Sequence-ID`, hashed to fit
+[sequence ID](https://docs.ntfy.sh/publish/) (`sequence_id`, hashed to fit
 ntfy's `[-_A-Za-z0-9]{1,64}`). Before publishing, it polls the topic's cached
 messages from the last 3 hours, which covers Notifications' default two-hour
 retry duration, and skips the delivery when that sequence ID is already there.
@@ -125,11 +127,6 @@ Body:   <human-readable explanation>
 - Logs record the formatter of every published message (`formatter`, such as
   `format_message` for OCI alarms), so per-source counts do not depend on the
   title wording.
-- Each container start logs `relay module loaded` with `import_seconds` and
-  `process_age_seconds` (time since the Python process started). Compared with
-  the platform's `Received function invocation request` timestamp, this splits
-  a cold start into platform provisioning, Python start-up and imports, and the
-  handler itself.
 
 ### Message language
 

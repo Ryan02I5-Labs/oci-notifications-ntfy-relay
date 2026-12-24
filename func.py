@@ -7,18 +7,14 @@ import logging
 import os
 import platform
 import re
-import time
 from datetime import datetime, timezone, tzinfo
 from typing import Any, Optional
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-# Cold-start diagnosis: time the third-party imports, which load most of the module.
-_IMPORT_STARTED = time.monotonic()
-
-import oci  # noqa: E402
-import requests  # noqa: E402
-from fdk import response  # noqa: E402
+import oci
+import requests
+from fdk import response
 
 _LOG_LEVELS = {
     "CRITICAL": logging.CRITICAL,
@@ -51,7 +47,7 @@ def _configure_logging() -> logging.Logger:
 
 
 LOGGER = _configure_logging()
-NotificationMessage = tuple[str, str, str, str, str, str]
+NotificationMessage = tuple[str, str, str, str, str]
 # (connect, read) timeouts for OCI SDK calls, well inside the 30 s function
 # timeout; the SDK default read timeout is 60 s.
 OCI_CLIENT_TIMEOUT = (5, 10)
@@ -83,8 +79,10 @@ DEDUPE_WINDOW = "3h"
 SEQUENCE_ID_PREFIX = "oci-"
 # (connect, read): a slow check fails open quickly and leaves the 30 s budget to the publish.
 DEDUPE_POLL_TIMEOUT = (3, 5)
+# ntfy's default message size (message-size-limit, https://docs.ntfy.sh/config/). A
+# JSON request may be twice as long, so a longer message is cut instead of rejected.
+MESSAGE_SIZE_LIMIT = 4096
 # A single "|" is the separator OCI alarm texts use; "||" is left alone.
-POLL_HEADER_NAMES = ("Authorization", "CF-Access-Client-Id", "CF-Access-Client-Secret")
 SEPARATOR = re.compile(r"(?<!\|)\|(?!\|)")
 # OCI Monitoring leaves a dynamic variable such as {{metricValues}} as literal
 # text when it has no value, for example in an OK or RESET message. The same page
@@ -101,23 +99,6 @@ class RelayAuthError(RuntimeError):
 def _log_json(level: int, message: str, **fields: Any) -> None:
     fields.setdefault("architecture", RUNTIME_ARCHITECTURE)
     LOGGER.log(level, "%s %s", message, json.dumps(fields, ensure_ascii=False, sort_keys=True))
-
-
-def _process_age_seconds() -> Optional[float]:
-    """Seconds since this Python process started, or None where /proc is unavailable.
-
-    Uses the process start time (field 22 of /proc/self/stat, in clock ticks since boot)
-    and the system uptime (/proc/uptime), both documented in proc(5).
-    """
-    try:
-        with open("/proc/self/stat", encoding="ascii") as stat:
-            # Fields after the parenthesised command name start at field 3 (state).
-            start_ticks = int(stat.read().rsplit(")", 1)[1].split()[19])
-        with open("/proc/uptime", encoding="ascii") as uptime:
-            uptime_seconds = float(uptime.read().split()[0])
-        return round(uptime_seconds - start_ticks / os.sysconf("SC_CLK_TCK"), 3)
-    except (OSError, ValueError, IndexError):
-        return None
 
 
 def _display_zone() -> tzinfo:
@@ -421,22 +402,6 @@ def _strip_prefix(value: str, prefix: str) -> str:
     return value.strip()
 
 
-def _header_safe_value(value: str, fallback: str) -> str:
-    """Return a header value that ntfy reads back unchanged.
-
-    HTTP clients send non-ASCII header text as Latin-1 bytes, which ntfy keeps
-    as invalid UTF-8. ntfy decodes RFC 2047 encoded words in headers instead
-    (https://docs.ntfy.sh/publish/#message-title, server/util.go
-    maybeDecodeHeader), so any non-ASCII value is sent as one UTF-8 base64
-    encoded word.
-    """
-    candidate = value.strip() or fallback
-    if candidate.isascii():
-        return candidate
-    encoded = base64.b64encode(candidate.encode("utf-8")).decode("ascii")
-    return f"=?UTF-8?B?{encoded}?="
-
-
 def _drop_unresolved_variables(text: str) -> str:
     """Remove literal OCI dynamic variables, with the " | " separators around them."""
     lines = []
@@ -479,15 +444,12 @@ def _already_published(url: str, headers: dict[str, str], sequence_id: str) -> b
     """True when the topic cache already holds a message with this sequence ID.
 
     Polls the cached messages (https://docs.ntfy.sh/subscribe/api/#poll-for-messages);
-    a message published with X-Sequence-ID carries it as sequence_id. Only
-    credentials are sent: ntfy reads Title, Tags and Priority request headers
-    as subscribe filters (server/types.go parseQueryFilters).
+    a message published with a sequence ID carries it as sequence_id.
     """
-    poll_headers = {name: value for name, value in headers.items() if name in POLL_HEADER_NAMES}
     poll = requests.get(
         f"{url}/json",
         params={"poll": "1", "since": DEDUPE_WINDOW},
-        headers=poll_headers,
+        headers=headers,
         timeout=DEDUPE_POLL_TIMEOUT,
     )
     poll.raise_for_status()
@@ -533,9 +495,8 @@ def _state_word(tag: str) -> str:
     return _t(STATE_WORDS.get(tag, "NOTICE"))
 
 
-def _titles(state: str, what: str, fallback: str) -> tuple[str, str]:
-    display_title = f"{state} · {what}"
-    return display_title, _header_safe_value(display_title, fallback)
+def _title(state: str, what: str) -> str:
+    return f"{state} · {what}"
 
 
 def _field(name: str, value: str) -> str:
@@ -546,31 +507,34 @@ def _meta_line(source: str, *fields: tuple[str, str]) -> str:
     return " · ".join(_field(name, value) for name, value in (("source", source), *fields) if value)
 
 
-def _build_publish_headers(
-    *,
-    token: str,
-    header_title: str,
-    tag: str,
-    priority: str,
-    click: str,
-    cf_access_client_id: str,
-    cf_access_client_secret: str,
-    sequence_id: str = "",
-) -> dict[str, str]:
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Title": header_title,
-        "Tags": tag,
-        "Priority": priority,
-    }
-    if click:
-        headers["Click"] = click
-    if sequence_id:
-        headers["X-Sequence-ID"] = sequence_id
+def _credential_headers(token: str, cf_access_client_id: str, cf_access_client_secret: str) -> dict[str, str]:
+    headers = {"Authorization": f"Bearer {token}"}
     if cf_access_client_id and cf_access_client_secret:
         headers["CF-Access-Client-Id"] = cf_access_client_id
         headers["CF-Access-Client-Secret"] = cf_access_client_secret
     return headers
+
+
+def _publish_body(
+    *, topic: str, title: str, message: str, tag: str, priority: str, click: str, sequence_id: str
+) -> bytes:
+    """Request body for ntfy's JSON publishing (https://docs.ntfy.sh/publish/#publish-as-json).
+
+    JSON carries UTF-8 titles as they are; a Title header would need RFC 2047 encoding.
+    """
+    body: dict[str, Any] = {
+        "topic": topic,
+        "title": title,
+        "message": message.encode("utf-8")[:MESSAGE_SIZE_LIMIT].decode("utf-8", errors="ignore"),
+        "tags": [tag],
+        "priority": int(priority),
+    }
+    if click:
+        body["click"] = click
+    if sequence_id:
+        body["sequence_id"] = sequence_id
+    # Not escaped: \uXXXX would double the size of Chinese text.
+    return json.dumps(body, ensure_ascii=False).encode("utf-8")
 
 
 def _verify_bearer_token(headers: dict[str, str], expected_token: str) -> None:
@@ -816,8 +780,8 @@ def _format_osmh_message(raw_text: str) -> NotificationMessage:
         # An event type this relay does not know yet keeps the default priority
         # instead of going silent with the routine ones.
         priority = "3"
-    display_title, header_title = _titles(_t("COMPLETED") if resolved else _state_word(tag), f"{instance_name}{_t(': ')}{event_label}", "OCI OSMH")
-    return display_title, header_title, "\n".join(lines).strip(), tag, priority, ""
+    display_title = _title(_t("COMPLETED") if resolved else _state_word(tag), f"{instance_name}{_t(': ')}{event_label}")
+    return display_title, "\n".join(lines).strip(), tag, priority, ""
 
 
 def _is_cloud_guard_event(raw_text: str) -> bool:
@@ -888,8 +852,8 @@ def _format_cloud_guard_message(raw_text: str) -> NotificationMessage:
 
     # A dismissed problem was not fixed, so the title says which of the two it is.
     state_word = _t(event_label).upper() if resolved else _state_word(tag)
-    display_title, header_title = _titles(state_word, problem_name, "OCI Cloud Guard")
-    return display_title, header_title, "\n".join(lines).strip(), tag, _priority_for_tag(tag, resolved=resolved), ""
+    display_title = _title(state_word, problem_name)
+    return display_title, "\n".join(lines).strip(), tag, _priority_for_tag(tag, resolved=resolved), ""
 
 
 def _object_scope(labels: dict[str, Any]) -> str:
@@ -990,9 +954,9 @@ def _format_message(raw_text: str) -> NotificationMessage:
             " Check that the resource is healthy. Its text from when it fired:"
         ))
 
-    display_title, header_title = _titles(state_word, title, "OCI Alarm")
+    display_title = _title(state_word, title)
     priority = "3" if normalized_state == ALARM_RESET_TYPE else _priority_for_tag(tag, resolved=resolved)
-    return display_title, header_title, "\n".join(lines).strip(), tag, priority, click
+    return display_title, "\n".join(lines).strip(), tag, priority, click
 
 
 
@@ -1040,7 +1004,6 @@ def _format_alertmanager_message(raw_text: str) -> NotificationMessage:
     display_title = f"Alertmanager | {_t(status.upper())} | {alertname}"
     if scope:
         display_title = f"{display_title} | {scope}"
-    header_title = _header_safe_value(display_title, "Alertmanager")
 
     lines = [
         _field("source", "Alertmanager"),
@@ -1083,7 +1046,7 @@ def _format_alertmanager_message(raw_text: str) -> NotificationMessage:
     # comes from Prometheus --web.external-url, which defaults to the in-cluster
     # address, so a phone cannot open it; keep it only as the fallback.
     click = runbook_url or generator_url
-    return display_title, header_title, "\n".join(lines).strip(), tag, _priority_for_tag(tag, resolved=status == "resolved"), click
+    return display_title, "\n".join(lines).strip(), tag, _priority_for_tag(tag, resolved=status == "resolved"), click
 
 
 def _format_hcp_message(raw_text: str) -> NotificationMessage:
@@ -1127,14 +1090,14 @@ def _format_hcp_message(raw_text: str) -> NotificationMessage:
             notification_configuration_id,
             _t("notification"),
         )
-        title, header_title = _titles(_t("TEST NOTIFICATION"), verification_target, "HCP Terraform verification")
+        title = _title(_t("TEST NOTIFICATION"), verification_target)
         lines = [
             run_message or _t("HCP Terraform notification verification"),
             _meta_line("HCP Terraform", ("trigger", "verification"), ("organization", organization), ("workspace", workspace)),
         ]
         if notification_configuration_id:
             lines.append(_field("notification_configuration_id", notification_configuration_id))
-        return title, header_title, "\n".join(lines).strip(), "information_source", "2", ""
+        return title, "\n".join(lines).strip(), "information_source", "2", ""
 
     title = _pick(workspace, _t("HCP Terraform notification"))
     status = run_status.lower()
@@ -1190,8 +1153,8 @@ def _format_hcp_message(raw_text: str) -> NotificationMessage:
     what = f"{reason} · {title}" if reason else title
     # A finished run is not a recovery: nothing was reported broken before it.
     state_word = _t("COMPLETED") if resolved else _state_word(tag)
-    display_title, header_title = _titles(state_word, what, "HCP Terraform notification")
-    return display_title, header_title, "\n".join(lines).strip(), tag, _priority_for_tag(tag, resolved=resolved), run_url
+    display_title = _title(state_word, what)
+    return display_title, "\n".join(lines).strip(), tag, _priority_for_tag(tag, resolved=resolved), run_url
 
 
 def handler(ctx, data: Optional[io.BytesIO] = None):
@@ -1233,23 +1196,23 @@ def handler(ctx, data: Optional[io.BytesIO] = None):
                 raise RelayAuthError("missing HCP Terraform notification signature header")
             _verify_hcp_signature(raw_body, signature, hcp_token)
             stage = "format_hcp_terraform_message"
-            title, header_title, message, tag, priority, click = _format_hcp_message(raw_text)
+            title, message, tag, priority, click = _format_hcp_message(raw_text)
         elif via_alertmanager_route:
             stage = "verify_alertmanager_bearer_token"
             alertmanager_secret_name = _require_env("ALERTMANAGER_WEBHOOK_TOKEN_SECRET_NAME")
             alertmanager_token = _get_secret_value(vault_id, alertmanager_secret_name)
             _verify_bearer_token(headers, alertmanager_token)
             stage = "format_alertmanager_message"
-            title, header_title, message, tag, priority, click = _format_alertmanager_message(raw_text)
+            title, message, tag, priority, click = _format_alertmanager_message(raw_text)
         elif _is_osmh_event(raw_text):
             stage = "format_osmh_message"
-            title, header_title, message, tag, priority, click = _format_osmh_message(raw_text)
+            title, message, tag, priority, click = _format_osmh_message(raw_text)
         elif _is_cloud_guard_event(raw_text):
             stage = "format_cloud_guard_message"
-            title, header_title, message, tag, priority, click = _format_cloud_guard_message(raw_text)
+            title, message, tag, priority, click = _format_cloud_guard_message(raw_text)
         else:
             stage = "format_message"
-            title, header_title, message, tag, priority, click = _format_message(raw_text)
+            title, message, tag, priority, click = _format_message(raw_text)
         # The formatter names the notification source in the logs, so per-source
         # counts do not depend on the title wording.
         formatter = stage
@@ -1257,21 +1220,12 @@ def handler(ctx, data: Optional[io.BytesIO] = None):
 
         # Only OCI Notifications redelivers; gateway callers get no sequence ID.
         sequence_id = "" if request_url else _sequence_id(raw_text)
-        publish_url = f"https://{ntfy_host}/{topic}"
-        publish_headers = _build_publish_headers(
-            token=token,
-            header_title=header_title,
-            tag=tag,
-            priority=priority,
-            click=click,
-            cf_access_client_id=cf_access_client_id,
-            cf_access_client_secret=cf_access_client_secret,
-            sequence_id=sequence_id,
-        )
+        ntfy_url = f"https://{ntfy_host}/"
+        credentials = _credential_headers(token, cf_access_client_id, cf_access_client_secret)
         if sequence_id:
             stage = "check_duplicate"
             try:
-                duplicate = _already_published(publish_url, publish_headers, sequence_id)
+                duplicate = _already_published(ntfy_url + topic, credentials, sequence_id)
             except Exception as exc:  # noqa: BLE001
                 # A failed check must not drop an alert: publish and accept a possible duplicate.
                 # Only the type and status are logged; exception text can carry the topic URL.
@@ -1294,9 +1248,17 @@ def handler(ctx, data: Optional[io.BytesIO] = None):
 
         stage = "publish_ntfy"
         publish_response = requests.post(
-            publish_url,
-            headers=publish_headers,
-            data=message.encode("utf-8"),
+            ntfy_url,
+            headers=credentials,
+            data=_publish_body(
+                topic=topic,
+                title=title,
+                message=message,
+                tag=tag,
+                priority=priority,
+                click=click,
+                sequence_id=sequence_id,
+            ),
             timeout=15,
         )
         publish_response.raise_for_status()
@@ -1366,14 +1328,3 @@ def handler(ctx, data: Optional[io.BytesIO] = None):
             headers={"Content-Type": "application/json"},
             status_code=status_code,
         )
-
-
-# One line per container start. Together with the platform's "Received function invocation
-# request" timestamp it splits a cold start into platform provisioning (before the process
-# started), Python start-up and imports, and the handler itself.
-_log_json(
-    logging.INFO,
-    "relay module loaded",
-    import_seconds=round(time.monotonic() - _IMPORT_STARTED, 3),
-    process_age_seconds=_process_age_seconds(),
-)
