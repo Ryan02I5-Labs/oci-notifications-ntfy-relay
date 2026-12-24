@@ -523,12 +523,12 @@ class FormatMessageTests(unittest.TestCase):
         self.assertEqual(click, "http://kps-prometheus.monitoring:9090/graph?g0.expr=vector%281%29")
         self.assertIn("graph: http://kps-prometheus.monitoring:9090/graph?g0.expr=vector%281%29", message)
 
-    # Raw alarm message from Oracle's Alarm Message Format reference
-    # (https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-format.htm).
+    # Raw alarm message with the field names of Oracle's alarm message examples
+    # (https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-examples.htm).
     @staticmethod
     def _raw_alarm(message_type, status):
         return {
-            "dedupekey": "example",
+            "dedupeKey": "example",
             "title": "example | ntfy-relay | Relay Errors",
             "body": "ntfy relay function returned errors.",
             "type": message_type,
@@ -589,12 +589,12 @@ class FormatMessageTests(unittest.TestCase):
         self.assertEqual(tag, "white_check_mark")
         self.assertEqual(priority, "2")
 
-    def test_formats_raw_alarm_reset_as_warning(self):
+    def test_formats_raw_alarm_reset_below_a_firing_alarm(self):
         title, _, _, tag, priority, _ = func._format_message(json.dumps(self._raw_alarm("RESET", "OK")))
 
         self.assertEqual(title, "RESET · example | ntfy-relay | Relay Errors")
         self.assertEqual(tag, "warning")
-        self.assertEqual(priority, "4")
+        self.assertEqual(priority, "3")
 
     def test_reset_message_drops_unresolved_dynamic_variables(self):
         payload = self._raw_alarm("RESET", "OK")
@@ -659,12 +659,20 @@ class FormatMessageTests(unittest.TestCase):
         self.assertNotEqual(sequence_id, func._sequence_id(json.dumps(later)))
         self.assertNotEqual(sequence_id, func._sequence_id(recovered))
 
+    def test_sequence_id_accepts_both_documented_spellings_of_the_dedupe_key(self):
+        example = self._raw_alarm("OK_TO_FIRING", "FIRING")
+        reference = dict(example)
+        reference["dedupekey"] = reference.pop("dedupeKey")
+
+        self.assertRegex(func._sequence_id(json.dumps(example)), r"^oci-[0-9a-f]{40}$")
+        self.assertEqual(func._sequence_id(json.dumps(example)), func._sequence_id(json.dumps(reference)))
+
     def test_sequence_id_uses_event_id_and_skips_payloads_without_identity(self):
         event = func._sequence_id(json.dumps({"eventType": "com.oraclecloud.cloudguard.problemdetected", "eventID": "e-1"}))
         self.assertRegex(event, r"^oci-[0-9a-f]{40}$")
         self.assertNotEqual(event, func._sequence_id(json.dumps({"eventID": "e-2"})))
         self.assertEqual(func._sequence_id(json.dumps({"title": "x", "body": "y"})), "")
-        self.assertEqual(func._sequence_id(json.dumps({"dedupekey": "k", "timestampEpochMillis": True})), "")
+        self.assertEqual(func._sequence_id(json.dumps({"dedupeKey": "k", "timestampEpochMillis": True})), "")
         self.assertEqual(func._sequence_id("not json"), "")
         self.assertEqual(func._sequence_id("[]"), "")
 
