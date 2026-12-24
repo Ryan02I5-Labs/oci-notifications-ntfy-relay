@@ -4,7 +4,7 @@ FROM fnproject/python:3.12-dev@sha256:e956fadcbd7703d9fb8092e1964de0f44fe93f132a
 
 WORKDIR /function
 COPY requirements.txt /function/
-RUN python3.12 -m pip install --no-cache-dir --index-url https://pypi.org/simple --target /python/ -r requirements.txt && \
+RUN python3.12 -m pip install --no-cache-dir --index-url https://pypi.org/simple --target /python/ --require-hashes -r requirements.txt && \
     test -x /python/bin/fdk
 
 COPY func.py /function/

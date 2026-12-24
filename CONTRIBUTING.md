@@ -23,6 +23,9 @@ Issues and pull requests are the public record of discussion and decisions.
 4. Open a pull request against `main` that says why the change is needed and
    what it changes.
 
+For a pull request from outside, a maintainer first approves the CI run and
+requests the automated review, so both can take a while to start.
+
 A pull request is merged when:
 
 - CI passes: unit tests, the container smoke test on `linux/amd64` and
@@ -40,7 +43,10 @@ environment.
 ## Requirements for acceptable contributions
 
 - Python 3.12, standard library first. A new dependency needs a reason in the
-  pull request and must be pinned in `requirements.txt`.
+  pull request and must be pinned in `requirements.in`. `requirements.txt` is
+  generated from it and locks every package with its hashes; regenerate it on
+  Linux with Python 3.12 and [pip-tools](https://pip-tools.pypa.io/):
+  `pip-compile --generate-hashes --strip-extras requirements.in`.
 - Follow the existing style in `func.py`: small functions, type hints, and a
   link to the upstream documentation for any payload field or API behavior the
   code relies on.
@@ -56,6 +62,7 @@ Every new feature and every bug fix must add or update tests in
 request:
 
 ```bash
+python3 -m pip install --require-hashes -r requirements.txt  # in a virtual environment
 python3 -m unittest discover -s . -p 'test_func.py' -v
 ```
 
