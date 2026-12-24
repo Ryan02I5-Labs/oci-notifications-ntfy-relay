@@ -4,17 +4,18 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16918/badge)](https://www.bestpractices.dev/projects/16918)
 
 An [OCI Function](https://docs.oracle.com/en-us/iaas/Content/Functions/home.htm)
-that turns Oracle Cloud Infrastructure notifications and a few common webhooks
+that turns Oracle Cloud Infrastructure notifications and HCP Terraform webhooks
 into short, readable [ntfy](https://ntfy.sh) push messages.
 
 ```text
 OCI Alarm / OSMH event / Cloud Guard event -> OCI Notifications topic -> function -> ntfy
-HCP Terraform notification / Alertmanager  -> OCI API Gateway        -> function -> ntfy
+HCP Terraform notification                 -> OCI API Gateway        -> function -> ntfy
 ```
 
 The relay only formats and forwards. OCI Monitoring keeps owning alarm state
-and deduplication, OCI Notifications keeps owning fan-out, and Alertmanager
-keeps owning grouping.
+and deduplication, and OCI Notifications keeps owning fan-out.
+
+Upgrading from 1.x: see [Upgrading to 2.0.0](#upgrading-to-200).
 
 ## Features
 
@@ -24,7 +25,6 @@ keeps owning grouping.
 | OS Management Hub events | Notifications subscription | Summarises the managed instance: pending updates, security errata, reboot flag. |
 | Cloud Guard problem events | Notifications subscription | Shows risk level, problem, resource and recommendation. |
 | HCP Terraform notifications | API Gateway route | Verifies `X-TFE-Notification-Signature` (HMAC-SHA512) and shows workspace, run status and links. |
-| Alertmanager webhooks | API Gateway route ending in `/alertmanager` | Verifies a bearer token and shows status, alert name, scope and runbook. |
 
 The relay publishes each message
 [as JSON](https://docs.ntfy.sh/publish/#publish-as-json) with a title, a tag, a
@@ -33,11 +33,7 @@ message size of 4,096 bytes is cut. Priority follows the
 [ntfy priority scale](https://docs.ntfy.sh/publish/#message-priority): 5 for
 critical, 4 for warnings, 2 (silent) for recoveries, for HCP Terraform runs that
 wait for confirmation, and for informational messages such as an OCI alarm with
-severity `INFO`. Alertmanager messages show when the
-alert started and, once resolved, when it ended. The link is also kept in the body. For Alertmanager
-the click target is the alert's `runbook_url`, falling back to `generatorURL`:
-Prometheus builds `generatorURL` from `--web.external-url`, which is usually an
-in-cluster address that a phone cannot open.
+severity `INFO`. The link is also kept in the body.
 
 ### Redelivered notifications
 
@@ -59,8 +55,7 @@ retry duration, and skips the delivery when that sequence ID is already there.
   duplicate is better than a lost alert.
 - Two deliveries that arrive at the same moment can both pass the check; the
   redeliveries seen in practice come a minute or more apart.
-- HCP Terraform and Alertmanager requests are not checked; they carry no
-  sequence ID.
+- HCP Terraform requests are not checked; they carry no sequence ID.
 - OCI Monitoring leaves a dynamic variable that has no value, such as
   `{{metricValues}}` in an `OK` or `RESET` message, as literal text
   ([dynamic variables](https://docs.oracle.com/en-us/iaas/Content/Monitoring/Tasks/update-alarm-dynamic-variables.htm)).
@@ -70,12 +65,6 @@ retry duration, and skips the delivery when that sequence ID is already there.
   HTML escaping. Alarm texts sent to ntfy are plain text, so prefer that form:
   with double braces OCI shows characters such as `=` and `"` in the metric
   expression as `&#61;` and `&quot;`.
-
-Since ntfy v2.14.0 the server can render Alertmanager webhooks itself through
-[message templating](https://docs.ntfy.sh/publish/#message-templating)
-(`?template=alertmanager` or a custom template file). When Alertmanager can
-reach ntfy directly, that is the simpler path; the `/alertmanager` route here
-is for setups where it cannot.
 
 ### Message layout
 
@@ -154,8 +143,7 @@ to `TRANSLATIONS` in `func.py`. The tests fail when a text is missing or unused.
 
 - A request that reaches the function through API Gateway (the Fn FDK sees
   `Fn-Http-Request-Url`, which only HTTP-triggered invocations carry) must
-  authenticate: the `/alertmanager` route needs the bearer token, every other
-  gateway route needs a valid HCP Terraform signature. Anything else gets
+  carry a valid HCP Terraform signature, whatever its route. Anything else gets
   `401` and nothing is published.
 - Only direct invocations from OCI Notifications (no `Fn-Http-Request-Url`)
   reach the OCI alarm, OSMH and Cloud Guard formatters.
@@ -174,8 +162,6 @@ Function configuration keys:
 | `NTFY_TOPIC_SECRET_NAME` | yes | Vault secret holding the ntfy topic. |
 | `NTFY_TOKEN_SECRET_NAME` | yes | Vault secret holding an ntfy token with read-write access to the topic (read is used only for the [duplicate check](#redelivered-notifications); with write-only access the relay still publishes). |
 | `HCP_TERRAFORM_NOTIFICATION_SECRET_NAME` | for HCP Terraform | Vault secret holding the notification HMAC token. |
-| `ALERTMANAGER_WEBHOOK_TOKEN_SECRET_NAME` | for Alertmanager | Vault secret holding the bearer token Alertmanager sends. |
-| `NTFY_CLOUDFLARE_ACCESS_CLIENT_ID_SECRET_NAME`, `NTFY_CLOUDFLARE_ACCESS_CLIENT_SECRET_SECRET_NAME` | optional, together | Vault secrets for a Cloudflare Access service token in front of ntfy. |
 | `LOG_LEVEL` | optional | `INFO` (default) or `DEBUG`. |
 | `TZ` | optional | IANA time zone for times in message bodies, for example `Asia/Tokyo`; times show the zone abbreviation. Unset or unknown means UTC. Zone data comes from the pinned `tzdata` package when the image has none. |
 | `NTFY_LANGUAGE` | optional | Language of the words the relay adds to a message: `en` (default) or `zh-Hans`. Unknown means English. See [Message language](#message-language). |
@@ -275,9 +261,37 @@ If you use API Gateway, give the gateway's dynamic group
 - **HCP Terraform:** create an API Gateway deployment with a `POST` route whose
   back end is this function, and use the route URL as a generic webhook
   notification with an HMAC token equal to the Vault secret.
-- **Alertmanager:** add a `POST` route ending in `/alertmanager` and configure a
-  webhook receiver with `http_config.authorization.credentials` set to the
-  bearer token stored in Vault.
+
+## Upgrading to 2.0.0
+
+Version 2.0.0 removes inputs and options that 1.x accepted.
+
+- **The `/alertmanager` route.** Every request through API Gateway now needs an
+  HCP Terraform signature, so Alertmanager requests are rejected and nothing is
+  published. Move Alertmanager to one of these before you upgrade:
+  - ntfy v2.14.0 or later renders Alertmanager webhooks itself. Point the
+    [webhook receiver](https://prometheus.io/docs/alerting/latest/configuration/#webhook_config)
+    at `https://<ntfy-host>/<topic>?template=alertmanager`, or use your own
+    [template file](https://docs.ntfy.sh/publish/#custom-templates). A template
+    sets the title, message and priority, but not tags or a click URL, and the
+    built-in one sets no priority.
+  - [alertmanager-ntfy](https://github.com/alexbakker/alertmanager-ntfy) is a
+    separate service that can also set tags and a click URL.
+- **Cloudflare Access.** The relay no longer sends a service token. ntfy must be
+  reachable with its own access token alone.
+- **Alarm fields inside a JSON `body`.** OCI Monitoring sends them at the top
+  level ([Alarm Message Format](https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-format.htm)).
+  A JSON `body` is now shown as text.
+- **HCP Terraform fields outside the
+  [documented payload](https://developer.hashicorp.com/terraform/cloud-docs/api-docs/notification-configurations/workspace#notification-payload).**
+  Messages no longer show a branch, commit or pull request.
+
+These configuration keys are no longer read. Remove them, together with their
+Vault secrets and `read secret-bundles` statements if nothing else uses them:
+
+- `ALERTMANAGER_WEBHOOK_TOKEN_SECRET_NAME`
+- `NTFY_CLOUDFLARE_ACCESS_CLIENT_ID_SECRET_NAME`
+- `NTFY_CLOUDFLARE_ACCESS_CLIENT_SECRET_SECRET_NAME`
 
 ## Releases and verification
 

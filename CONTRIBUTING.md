@@ -7,7 +7,7 @@ so small, focused changes are the easiest to review.
 
 - Open a [GitHub issue](https://github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/issues)
   for bugs and enhancement requests. Include the notification source (OCI Alarm,
-  OSMH, Cloud Guard, HCP Terraform or Alertmanager), what you expected, and what
+  OSMH, Cloud Guard or HCP Terraform), what you expected, and what
   ntfy showed. Remove topics, tokens and other private values from payloads.
 - Report suspected vulnerabilities privately as described in
   [SECURITY.md](SECURITY.md), not in a public issue.
@@ -28,7 +28,7 @@ requests the automated review, so both can take a while to start.
 
 A pull request is merged when:
 
-- CI passes: unit tests, the container smoke test on `linux/amd64` and
+- CI passes: the unit tests inside the image on `linux/amd64` and
   `linux/arm64`, and CodeQL analysis;
 - automated code review has no unresolved findings;
 - review conversations are resolved.
