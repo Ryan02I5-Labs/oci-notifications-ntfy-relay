@@ -766,7 +766,8 @@ def _format_hcp_message(payload: Optional[dict[str, Any]], raw_text: str = "") -
     details = payload.get("details") if isinstance(payload.get("details"), dict) else {}
     run_status = _pick(notification.get("run_status"))
     trigger = _pick(notification.get("trigger"), payload.get("trigger"))
-    run_message = _pick(payload.get("run_message"), payload.get("message"), notification.get("message"))
+    # A VCS run carries the whole commit message; its subject is enough on a phone.
+    run_message = _pick(payload.get("run_message"), payload.get("message"), notification.get("message")).partition("\n")[0].strip()
     organization = _pick(payload.get("organization_name"), details.get("organization_name"))
     workspace = _pick(payload.get("workspace_name"), details.get("workspace_name"))
     run_url = _pick(payload.get("run_url"))
@@ -817,10 +818,9 @@ def _format_hcp_message(payload: Optional[dict[str, Any]], raw_text: str = "") -
         # policy check (HCP Terraform notification triggers). Nothing failed and the run
         # waits as long as needed, so it is a silent to-do rather than a page.
         tag = "hourglass_flowing_sand"
-        first = run_message.splitlines()[0] if run_message else ""
         lines = [
             _t("The run waits for confirmation: confirm or discard the apply (or override the policy check) in HCP Terraform."),
-            *([first] if first else []),
+            *([run_message] if run_message else []),
             meta,
             *lines[2 if run_message else 1:],
         ]

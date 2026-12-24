@@ -98,9 +98,10 @@ Body:   <human-readable explanation>
   for someone to confirm the apply or override a policy check, which is a to-do,
   not a failure. HCP's own reason (`Cost Estimated - Needs Confirmation`) names the
   run stage rather than what is wanted, so the first body line says what to do,
-  then the first line of the run message; the click opens the run.
+  then the run message; the click opens the run.
 - The explanation is the alarm body, the Cloud Guard problem description, the
-  HCP Terraform run message, or the OSMH update counts. When an OCI alarm has
+  first line of the HCP Terraform run message (for a VCS run, the commit
+  subject), or the OSMH update counts. When an OCI alarm has
   no body, the metadata line comes first and the raw payload follows it.
 - An OCI alarm has one body for all its messages, so the body of an ended alarm
   still describes the problem as present. The relay keeps it and puts one line
