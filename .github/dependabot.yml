@@ -12,6 +12,8 @@ updates:
     directory: /
     schedule:
       interval: daily
+      time: "09:00"
+      timezone: Asia/Tokyo
     cooldown:
       default-days: 3
     # GitHub's merge queue tests on the latest main, so behind branches need no rebase
@@ -32,6 +34,8 @@ updates:
       - dependency-type: all
     schedule:
       interval: daily
+      time: "09:00"
+      timezone: Asia/Tokyo
     cooldown:
       default-days: 3
     # GitHub's merge queue tests on the latest main, so behind branches need no rebase
@@ -48,6 +52,8 @@ updates:
     directory: /
     schedule:
       interval: daily
+      time: "09:00"
+      timezone: Asia/Tokyo
     cooldown:
       default-days: 3
     # GitHub's merge queue tests on the latest main, so behind branches need no rebase
