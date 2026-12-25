@@ -1045,9 +1045,9 @@ multidict==7.3.0 \
     # via
     #   aiohttp
     #   yarl
-oci==2.195.0 \
-    --hash=sha256:1e98cbf8af7ee0025ca9335bfb3e2303500928f22935327764d5337edd72079f \
-    --hash=sha256:791e8cc7ad6045adf7381c498b4e1ed11ba60f6141a5103385669da3f88f915b
+oci==2.195.1 \
+    --hash=sha256:8d82d5dfc49b909db86fcd38d9b20165d3a14f697a6c4ea99ff3777953fbf209 \
+    --hash=sha256:ac5eaf771925b983fe781f7d8ad15e2d86d9668fd827298e737ec49e4902a07e
     # via -r requirements.in
 propcache==0.5.4 \
     --hash=sha256:004e685b315646c410771836e72a44f143bbe624f29653a42687815069a303d5 \
