@@ -104,9 +104,10 @@ Body:   <human-readable explanation>
   subject), or the OSMH update counts. When an OCI alarm has
   no body, the metadata line comes first and the raw payload follows it.
 - An OCI alarm has one body for all its messages, so the body of an ended alarm
-  still describes the problem as present. The relay keeps it and puts one line
-  in front: the alarm has recovered, or it ended because its metric stopped
-  reporting and the resource needs a look. The metadata line leaves out the
+  still describes the problem as present. A recovery leaves the body out, since
+  the title names what recovered. A `RESET` keeps it and puts one line in front:
+  the alarm ended because its metric stopped reporting, and the resource needs a
+  look. The metadata line leaves out the
   severity or state that the title already gives.
 - To name the affected resource, put a dimension in the alarm's own text, such
   as `{{{dimensions.node}}}` in the first line of the body, and split
