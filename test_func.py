@@ -469,9 +469,14 @@ class FormatMessageTests(unittest.TestCase):
         self.assertEqual(tag, "rotating_light")
 
     def test_formats_raw_alarm_recovery_as_resolved(self):
-        title, _, tag, priority, _ = func._format_message(self._raw_alarm("FIRING_TO_OK", "OK"))
+        title, message, tag, priority, click = func._format_message(self._raw_alarm("FIRING_TO_OK", "OK"))
 
         self.assertEqual(title, "RESOLVED · example | ntfy-relay | Relay Errors")
+        # The body of the alarm describes the problem as present, so a recovery leaves it out.
+        lines = message.splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[0].startswith("source: OCI Alarm · severity: CRITICAL · "))
+        self.assertEqual(lines[1], f"alarm_url: {click}")
         self.assertEqual(tag, "white_check_mark")
         self.assertEqual(priority, "2")
 
@@ -1115,13 +1120,11 @@ class MessageLanguageTests(unittest.TestCase):
             "查看告警：https://cloud.oracle.com/monitoring/alarms/example"
         ))
 
-    def test_ended_oci_alarm_says_so_before_the_text_of_the_firing_alarm(self):
+    def test_reset_oci_alarm_says_so_before_the_text_of_the_firing_alarm(self):
         alarm = FormatMessageTests._raw_alarm
         for language, message_type, first_line, state in (
-            ("en", "FIRING_TO_OK", "The alarm has recovered. Its text from when it fired:", "severity: CRITICAL"),
             ("en", "RESET", "The metric stopped reporting, so the alarm ended without a confirmed recovery."
              " Check that the resource is healthy. Its text from when it fired:", "severity: CRITICAL"),
-            ("zh-Hans", "FIRING_TO_OK", "告警已恢复。以下是触发时的内容：", "级别：紧急"),
             ("zh-Hans", "RESET", "指标不再上报，告警自动结束，不代表问题已解决。请确认资源是否正常。以下是触发时的内容：", "级别：紧急"),
         ):
             with self.subTest(language=language, type=message_type):

@@ -153,7 +153,6 @@ TRANSLATIONS = {
         "OK_TO_FIRING": "触发中",
         "REPEAT": "触发中（重复提醒）",
         "FIRING_TO_OK": "已恢复",
-        "The alarm has recovered. Its text from when it fired:": "告警已恢复。以下是触发时的内容：",
         "The metric stopped reporting, so the alarm ended without a confirmed recovery. Check that the resource is healthy. Its text from when it fired:":
             "指标不再上报，告警自动结束，不代表问题已解决。请确认资源是否正常。以下是触发时的内容：",
         "alarm_url": "查看告警",
@@ -726,15 +725,15 @@ def _format_message(payload: dict[str, Any], raw_text: str = "") -> Notification
     # Without a summary the raw payload is the only explanation; keep the
     # metadata line first so the lock screen still says where it came from.
     lines = [summary, meta] if summary else [meta, raw_text[:4000]]
+    # An alarm has one body for all its messages and no conditional syntax, so the
+    # text of an ended alarm still describes the problem as present. A recovery leaves
+    # it out: the title says what recovered. A RESET keeps it, because the resource
+    # still needs a look, and says first that the alarm is over.
+    if resolved:
+        lines = [meta]
     if click:
         lines.append(_field("alarm_url", click))
-
-    # An alarm has one body for all its messages and no conditional syntax, so the
-    # text of an ended alarm still describes the problem as present. Keep it, as
-    # Grafana's and Alertmanager's default templates do, and say first that it is over.
-    if summary and resolved:
-        lines.insert(0, _t("The alarm has recovered. Its text from when it fired:"))
-    elif summary and normalized_state == ALARM_RESET_TYPE:
+    if summary and normalized_state == ALARM_RESET_TYPE:
         lines.insert(0, _t(
             "The metric stopped reporting, so the alarm ended without a confirmed recovery."
             " Check that the resource is healthy. Its text from when it fired:"
