@@ -83,7 +83,8 @@ type function struct {
 	done   chan struct{}
 }
 
-func (f *function) invoke(t *testing.T, headers map[string]string) (*http.Response, string, error) {
+// invoke returns the body of the response and the status that it sets for API Gateway.
+func (f *function) invoke(t *testing.T, headers map[string]string) (body, status string, err error) {
 	t.Helper()
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://function/call", strings.NewReader("example body"))
 	if err != nil {
@@ -99,11 +100,11 @@ func (f *function) invoke(t *testing.T, headers map[string]string) (*http.Respon
 		t.Fatal("the function was not invoked")
 	}
 	if err != nil {
-		return nil, "", err
+		return "", "", err
 	}
 	defer func() { _ = response.Body.Close() }()
-	body, err := io.ReadAll(response.Body)
-	return response, strings.TrimSpace(string(body)), err
+	content, err := io.ReadAll(response.Body)
+	return strings.TrimSpace(string(content)), response.Header.Get("Fn-Http-Status"), err
 }
 
 func TestInvocations(t *testing.T) {
@@ -135,15 +136,15 @@ func TestInvocations(t *testing.T) {
 			fake := &recorder{err: test.err}
 			var logs bytes.Buffer
 			served := start(t, handler(func() (publisher, error) { return fake, nil }, newLogger(&logs, "")))
-			response, body, err := served.invoke(t, test.headers)
+			body, status, err := served.invoke(t, test.headers)
 			if test.body == "" {
 				if err == nil {
-					t.Errorf("a failed invocation got the response %s %q", response.Status, body)
+					t.Errorf("a failed invocation got the response %q", body)
 				}
 			} else if err != nil {
 				t.Fatal(err)
-			} else if body != test.body || response.Header.Get("Fn-Http-Status") != test.status {
-				t.Errorf("got %q with status %q", body, response.Header.Get("Fn-Http-Status"))
+			} else if body != test.body || status != test.status {
+				t.Errorf("got %q with status %q", body, status)
 			}
 			if fake.called != test.called || fake.body != "example body" {
 				t.Errorf("called %s with %q", fake.called, fake.body)
@@ -171,8 +172,8 @@ func TestWrongConfigurationFailsTheInvocation(t *testing.T) {
 	served := start(t, handler(func() (publisher, error) {
 		return newRelay(func(name string) string { return settings[name] }, log)
 	}, log))
-	if response, body, err := served.invoke(t, nil); err == nil {
-		t.Errorf("got the response %s %q", response.Status, body)
+	if body, _, err := served.invoke(t, nil); err == nil {
+		t.Errorf("got the response %q", body)
 	}
 	if want := "missing configuration: OCI_VAULT_ID, NTFY_TOPIC_SECRET_NAME, NTFY_TOKEN_SECRET_NAME"; !strings.Contains(logs.String(), want) {
 		t.Errorf("got logs %q", logs.String())
