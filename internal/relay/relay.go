@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/event"
 	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/ntfy"
@@ -19,6 +20,9 @@ import (
 // SignatureHeader carries the HMAC-SHA512 of an HCP Terraform notification
 // (https://developer.hashicorp.com/terraform/cloud-docs/workspaces/settings/notifications#notification-authenticity).
 const SignatureHeader = "X-Tfe-Notification-Signature"
+
+// publishTime is what the optional steps before publishing leave of an invocation.
+const publishTime = 10 * time.Second
 
 // ErrUnauthorized means that a request has no valid HCP Terraform signature.
 var ErrUnauthorized = errors.New("missing or invalid HCP Terraform notification signature")
@@ -48,10 +52,16 @@ func (r *Relay) FromOCI(ctx context.Context, body []byte) error {
 	if err != nil {
 		return err
 	}
+	optional := ctx
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		optional, cancel = context.WithDeadline(ctx, deadline.Add(-publishTime))
+		defer cancel()
+	}
 	notification := event.ParseOCI(body)
 	sequenceID := notification.SequenceID()
 	if sequenceID != "" {
-		published, err := client.Published(ctx, sequenceID)
+		published, err := client.Published(optional, sequenceID)
 		if err != nil {
 			// A possible duplicate is better than a lost alert.
 			r.Log.WarnContext(ctx, "duplicate check failed; publishing anyway", "error", err, "sequence_id", sequenceID)
@@ -64,7 +74,7 @@ func (r *Relay) FromOCI(ctx context.Context, body []byte) error {
 
 	var instance *event.ManagedInstance
 	if id := notification.ManagedInstanceID(); id != "" {
-		if instance, err = r.OCI.ManagedInstance(ctx, id); err != nil {
+		if instance, err = r.OCI.ManagedInstance(optional, id); err != nil {
 			r.Log.WarnContext(ctx, "failed to enrich OSMH notification", "error", err)
 		}
 	}
