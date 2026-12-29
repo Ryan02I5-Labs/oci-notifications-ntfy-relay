@@ -118,4 +118,4 @@ source: OCI Alarm · state: REPEAT   来源：OCI Alarm · 状态：触发中（
 
 To add a language, add its [BCP 47](https://www.rfc-editor.org/rfc/rfc5646) tag to
 `TRANSLATIONS` in [`func.py`](../func.py) and to
-[`translations.go`](../internal/event/translations.go). The tests fail when a text is missing or unused.
+[`translations.go`](../internal/event/translations.go). The Python tests fail when a text is missing or unused.
