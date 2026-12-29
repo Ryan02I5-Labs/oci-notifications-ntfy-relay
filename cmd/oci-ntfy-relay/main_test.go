@@ -180,6 +180,18 @@ func TestWrongConfigurationFailsTheInvocation(t *testing.T) {
 	}
 }
 
+func TestHostWithASchemeIsRefused(t *testing.T) {
+	_, err := newRelay(func(name string) string {
+		if name == "NTFY_HOST" {
+			return "https://ntfy.example.com"
+		}
+		return "example"
+	}, slog.New(slog.DiscardHandler))
+	if err == nil || !strings.Contains(err.Error(), "NTFY_HOST") {
+		t.Errorf("newRelay() = %v, want an error about NTFY_HOST", err)
+	}
+}
+
 func TestLogLevel(t *testing.T) {
 	for level, want := range map[string]slog.Level{"": slog.LevelInfo, "debug": slog.LevelDebug, " DEBUG ": slog.LevelDebug, "loud": slog.LevelInfo} {
 		log := newLogger(io.Discard, level)

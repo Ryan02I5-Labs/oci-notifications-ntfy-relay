@@ -52,6 +52,15 @@ func (s *server) RoundTrip(request *http.Request) (*http.Response, error) {
 	return &reply, nil
 }
 
+// silentServer accepts requests but never answers.
+type silentServer struct{ calls int }
+
+func (s *silentServer) RoundTrip(request *http.Request) (*http.Response, error) {
+	s.calls++
+	<-request.Context().Done()
+	return nil, request.Context().Err()
+}
+
 func statuses(codes ...int) *server {
 	s := &server{}
 	for _, code := range codes {
@@ -179,6 +188,32 @@ func TestPublishGivesUpBeforeTheDeadline(t *testing.T) {
 			t.Errorf("got %d attempts", len(s.calls))
 		}
 	})
+}
+
+func TestPublishUsesAShortDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 28*time.Second)
+		defer cancel()
+		client := statuses(200).client()
+		silent := &silentServer{}
+		client.Transport = silent
+		if err := client.Publish(ctx, message, "oci-1"); err == nil || silent.calls != 2 {
+			t.Errorf("Publish() = %v after %d attempts, want an error after 2", err, silent.calls)
+		}
+	})
+}
+
+func TestStatusErrorNamesNtfysCode(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"code":42908,"http":429,"error":"limit reached for example-topic"}`: "ntfy answered 429 Too Many Requests (code 42908)",
+		"<html>example-topic</html>":                                          "ntfy answered 429 Too Many Requests",
+	} {
+		s := statuses(429)
+		s.replies[0].Body = io.NopCloser(strings.NewReader(body))
+		if err := s.client().Publish(t.Context(), message, "oci-1"); err == nil || err.Error() != want {
+			t.Errorf("Publish() = %v, want %q", err, want)
+		}
+	}
 }
 
 func TestPublishWaitsAsLongAsNtfyAsks(t *testing.T) {

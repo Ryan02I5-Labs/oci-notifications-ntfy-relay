@@ -120,6 +120,9 @@ func newRelay(getenv func(string) string, log *slog.Logger) (*relay.Relay, error
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("missing configuration: %s", strings.Join(missing, ", "))
 	}
+	if strings.Contains(r.NtfyHost, "/") {
+		return nil, errors.New("NTFY_HOST must be a host name without https:// or a path")
+	}
 
 	// A leading ":" is POSIX's implementation-defined form of TZ.
 	zone, err := time.LoadLocation(strings.TrimPrefix(setting("TZ"), ":"))
