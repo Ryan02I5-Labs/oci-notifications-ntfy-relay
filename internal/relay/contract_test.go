@@ -224,6 +224,9 @@ func (n *network) answer(expected *[]exchange, request *http.Request, prefix str
 		}
 		body = append(body, compact.Bytes())
 	}
+	if request.Method == http.MethodPost && want.Reply.Status == http.StatusOK && len(body) == 0 {
+		body = [][]byte{[]byte(`{"id":"example","event":"message"}`)}
+	}
 	return respond(request, want.Reply.Status, bytes.Join(body, []byte("\n"))), nil
 }
 
@@ -260,9 +263,10 @@ func newIdentity(t *testing.T) common.ConfigurationProvider {
 
 func TestHCPNeedsExactlyOneSignature(t *testing.T) {
 	r := &relay.Relay{HCPKeySecret: "hcp-name"}
-	for _, signatures := range [][]string{nil, slices.Repeat([]string{"00"}, 2)} {
+	// Without an OCI client, a call to Vault would panic.
+	for _, signatures := range [][]string{nil, slices.Repeat([]string{strings.Repeat("00", 64)}, 2), {""}, {"x"}, {"00"}, {strings.Repeat("00", 65)}} {
 		if err := r.FromHCP(t.Context(), []byte("{}"), signatures); !errors.Is(err, relay.ErrUnauthorized) {
-			t.Errorf("%d signatures: got %v", len(signatures), err)
+			t.Errorf("%q: got %v", signatures, err)
 		}
 	}
 }
