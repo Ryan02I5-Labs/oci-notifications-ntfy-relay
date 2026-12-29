@@ -1,0 +1,59 @@
+name: Claude review
+
+# Reviews a pull request when the maintainer comments `@claude` on it
+# (https://github.com/anthropics/claude-code-action/blob/main/examples/claude.yml).
+#
+# - Only the maintainer's account starts it. The action also checks for write access itself.
+# - It skips pull requests from forks, which is the action's default, so it never reads their code.
+#   A skipped run still succeeds: only Claude's comment shows that a review took place.
+# - It reviews and does not change code: the tools that edit, commit and push are denied.
+# - The token is a secret of the `claude-review` environment, which only `main` can use.
+# (https://github.com/anthropics/claude-code-action/blob/main/docs/security.md)
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  review:
+    name: Claude review
+    # The number is the account ID of the maintainer; a login can be renamed and taken over.
+    if: >-
+      github.event.issue.pull_request &&
+      github.event.comment.user.id == 209603985 &&
+      contains(github.event.comment.body, '@claude')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: claude-review
+    # Do not cancel a running review: its comment would stay at "working".
+    concurrency:
+      group: claude-review-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read # Lets Claude read the CI results.
+      id-token: write # Exchanged for a short-lived token of the Claude GitHub App.
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The diff needs the merge base, also when the branch is behind main.
+          persist-credentials: false
+
+      - name: Review
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Comments from anyone else never reach Claude.
+          include_comments_by_actor: "Ryan02I5,claude[bot]"
+          # The App token can write by default; a review only reads the code.
+          additional_permissions: |
+            contents: read
+          claude_args: >-
+            --max-turns 40
+            --permission-mode default
+            --disallowedTools "Edit,Write,NotebookEdit,Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*)"
+            --append-system-prompt "You review pull requests in this repository and never change code. Label each finding P0, P1 or P2 and give its file, line and a concrete failure. Name every instance of the same defect at once. Label a problem that the pull request did not add or make worse as pre-existing. On a re-review, look at the changes since your last review and do not repeat what was fixed or answered. End with the commit you reviewed and the number of P0 and P1 findings."
