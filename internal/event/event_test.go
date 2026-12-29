@@ -78,6 +78,14 @@ func TestInvalidCharactersCountAsWhatNtfyReceives(t *testing.T) {
 	}
 }
 
+func TestOSMHEventWithoutAResource(t *testing.T) {
+	formatter, _ := event.NewFormatter("en", time.UTC)
+	got := formatter.FromOCI(event.ParseOCI([]byte(`{"eventType":"com.oraclecloud.osmh.refreshsoftwareonmanagedinstance"}`)), nil).Title
+	if want := "INFO · Refresh software inventory"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestUnknownLanguageIsEnglish(t *testing.T) {
 	if _, ok := event.NewFormatter("ZH-hans", time.UTC); !ok {
 		t.Error("language tags are case-insensitive")

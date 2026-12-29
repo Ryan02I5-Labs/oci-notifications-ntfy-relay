@@ -42,14 +42,49 @@ func (r *replies) RoundTrip(request *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-func TestSecretRetries(t *testing.T) {
+// newIdentity returns an OCI identity with a new key, so that the SDK signs its requests.
+func newIdentity(t *testing.T) common.ConfigurationProvider {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
 	block := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
-	identity := common.NewRawConfigurationProvider("tenancy", "user", "ap-osaka-1", "fingerprint", string(block), nil)
+	return common.NewRawConfigurationProvider("tenancy", "user", "ap-osaka-1", "fingerprint", string(block), nil)
+}
 
+// silent accepts requests but never answers.
+type silent struct{ calls int }
+
+func (s *silent) RoundTrip(request *http.Request) (*http.Response, error) {
+	s.calls++
+	<-request.Context().Done()
+	return nil, request.Context().Err()
+}
+
+func TestSilentServices(t *testing.T) {
+	identity := newIdentity(t)
+	synctest.Test(t, func(t *testing.T) {
+		network := &silent{}
+		client, err := New(identity, "vault", network, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 28*time.Second)
+		defer cancel()
+		if _, err := client.Secret(ctx, "name"); err == nil || network.calls < 2 {
+			t.Errorf("a request without an answer was not tried again: %d calls, %v", network.calls, err)
+		}
+
+		start := time.Now()
+		_, err = client.ManagedInstance(t.Context(), "id")
+		if waited := time.Since(start); err == nil || waited > 10*time.Second {
+			t.Errorf("waited %v for details that are optional, %v", waited, err)
+		}
+	})
+}
+
+func TestSecretRetries(t *testing.T) {
+	identity := newIdentity(t)
 	for name, test := range map[string]struct {
 		codes    []int
 		attempts int // 0 means until the deadline.

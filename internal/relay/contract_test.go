@@ -2,6 +2,7 @@ package relay_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -18,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 	_ "time/tzdata"
 
@@ -82,12 +84,17 @@ func TestContract(t *testing.T) {
 			if (c.Payload == nil) == (c.Body == nil) {
 				t.Fatal("a case has either payload or body")
 			}
-			c.run(t, identity)
+			// The function has a deadline, and without one the relay does not retry.
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 28*time.Second)
+				defer cancel()
+				c.run(ctx, t, identity)
+			})
 		})
 	}
 }
 
-func (c contractCase) run(t *testing.T, identity common.ConfigurationProvider) {
+func (c contractCase) run(ctx context.Context, t *testing.T, identity common.ConfigurationProvider) {
 	zone, err := time.LoadLocation(c.Env["TZ"])
 	if err != nil {
 		t.Fatal(err)
@@ -114,13 +121,13 @@ func (c contractCase) run(t *testing.T, identity common.ConfigurationProvider) {
 		body = []byte(*c.Body)
 	}
 	if c.Gateway == nil {
-		err = r.FromOCI(t.Context(), body)
+		err = r.FromOCI(ctx, body)
 	} else {
 		headers := http.Header{}
 		for name, value := range c.Gateway.Headers {
 			headers.Add(name, value)
 		}
-		err = r.FromHCP(t.Context(), body, headers.Values(relay.SignatureHeader))
+		err = r.FromHCP(ctx, body, headers.Values(relay.SignatureHeader))
 	}
 
 	result := "ok"
@@ -193,6 +200,12 @@ func (n *network) answer(expected *[]exchange, request *http.Request, prefix str
 	want := (*expected)[0]
 	*expected = (*expected)[1:]
 	got.Reply = want.Reply
+	// The relay adds a random sequence ID to a message that has none, for its retries.
+	sent, _ := got.JSON.(map[string]any)
+	listed, _ := want.JSON.(map[string]any)
+	if id, _ := sent["sequence_id"].(string); len(id) == 26 && listed["sequence_id"] == nil {
+		delete(sent, "sequence_id")
+	}
 	if !reflect.DeepEqual(got, want) {
 		n.t.Errorf("call\n got %+v\nwant %+v", got, want)
 	}
