@@ -3,7 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -11,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -177,6 +184,35 @@ func TestWrongConfigurationFailsTheInvocation(t *testing.T) {
 	}
 	if want := "missing configuration: OCI_VAULT_ID, NTFY_TOPIC_SECRET_NAME, NTFY_TOKEN_SECRET_NAME"; !strings.Contains(logs.String(), want) {
 		t.Errorf("got logs %q", logs.String())
+	}
+}
+
+// Each setting must reach the field that it is for. The identity is made up, as newRelay needs no network.
+func TestSettings(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encode := base64.RawURLEncoding.EncodeToString
+	claims := fmt.Sprintf(`{"exp":%d,"res_tenant":"example-tenancy"}`, time.Now().Add(time.Hour).Unix())
+	t.Setenv("OCI_RESOURCE_PRINCIPAL_VERSION", "2.2")
+	t.Setenv("OCI_RESOURCE_PRINCIPAL_REGION", "ap-osaka-1")
+	t.Setenv("OCI_RESOURCE_PRINCIPAL_RPST", encode([]byte(`{"alg":"RS256"}`))+"."+encode([]byte(claims))+".example")
+	t.Setenv("OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM", string(pem.EncodeToMemory(
+		&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})))
+
+	settings := map[string]string{
+		"OCI_VAULT_ID": "example-vault", "NTFY_HOST": " ntfy.example.com ",
+		"NTFY_TOPIC_SECRET_NAME": "topic-name", "NTFY_TOKEN_SECRET_NAME": "token-name",
+		"HCP_TERRAFORM_NOTIFICATION_SECRET_NAME": "hcp-name",
+	}
+	r, err := newRelay(func(name string) string { return settings[name] }, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{r.NtfyHost, r.TopicSecret, r.TokenSecret, r.HCPKeySecret}
+	if want := []string{"ntfy.example.com", "topic-name", "token-name", "hcp-name"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
