@@ -48,8 +48,11 @@ updates:
         update-types:
           - minor
           - patch
+  # /tools holds the tools that CI runs, apart from the function's own dependencies.
   - package-ecosystem: gomod
-    directory: /
+    directories:
+      - /
+      - /tools
     schedule:
       interval: daily
       time: "09:00"
