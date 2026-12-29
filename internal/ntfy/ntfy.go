@@ -5,10 +5,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	crand "crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
@@ -42,7 +44,12 @@ type Client struct {
 	Token string
 	// Transport is http.DefaultTransport when nil.
 	Transport http.RoundTripper
+	// Log receives a warning for every attempt that is followed by another one.
+	Log *slog.Logger
 }
+
+// errRequest means that no request can be made from the settings.
+var errRequest = errors.New("invalid ntfy host")
 
 // StatusError is an answer from ntfy other than success.
 type StatusError struct {
@@ -86,9 +93,14 @@ func (c *Client) Published(ctx context.Context, sequenceID string) (bool, error)
 
 // Publish sends the message. While ntfy is unreachable, overloaded or failing, it tries
 // again with growing pauses, as long as the context's deadline leaves time for another
-// attempt; without a deadline it tries once. Every attempt has the same sequence ID, so
-// ntfy shows one message even when an attempt succeeded but its answer was lost.
+// attempt; without a deadline it tries once. Every attempt has the same sequence ID, a random
+// one if none is given, so ntfy shows one message even when an attempt succeeded but its
+// answer was lost.
 func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID string) error {
+	deadline, retry := ctx.Deadline()
+	if retry && sequenceID == "" {
+		sequenceID = crand.Text()
+	}
 	// JSON carries UTF-8 titles as they are; a Title header would need RFC 2047 encoding
 	// (https://docs.ntfy.sh/publish/#publish-as-json).
 	body, err := encode(map[string]any{
@@ -101,7 +113,6 @@ func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID 
 	if err != nil {
 		return err
 	}
-	deadline, retry := ctx.Deadline()
 	for wait := firstWait; ; wait = min(2*wait, longestWait) {
 		err := c.publishOnce(ctx, body)
 		if err == nil || !retry || !temporary(err) {
@@ -114,6 +125,7 @@ func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID 
 		if time.Until(deadline) < pause+publishTimeout {
 			return fmt.Errorf("gave up retrying: %w", err)
 		}
+		c.Log.WarnContext(ctx, "ntfy did not accept the message; trying again", "error", err, "wait", pause.String())
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("stopped retrying: %w", err)
@@ -136,7 +148,7 @@ func (c *Client) publishOnce(ctx context.Context, body []byte) error {
 func (c *Client) do(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
 	request, err := http.NewRequestWithContext(ctx, method, "https://"+c.Host+path, bytes.NewReader(body))
 	if err != nil {
-		return nil, withoutURL(err)
+		return nil, errRequest
 	}
 	request.Header.Set("Authorization", "Bearer "+c.Token)
 	client := http.Client{
@@ -171,6 +183,9 @@ func retryAfter(value string) time.Duration {
 // temporary reports whether the same request can succeed later. A refused token, topic or
 // message cannot; it needs someone to fix the configuration.
 func temporary(err error) bool {
+	if errors.Is(err, errRequest) {
+		return false
+	}
 	status := new(StatusError)
 	if !errors.As(err, &status) {
 		return true

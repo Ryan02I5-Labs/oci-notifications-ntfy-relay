@@ -1,10 +1,12 @@
 package ntfy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -26,6 +28,7 @@ type call struct {
 type server struct {
 	replies []http.Response
 	calls   []call
+	logs    bytes.Buffer
 }
 
 func (s *server) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -58,7 +61,10 @@ func statuses(codes ...int) *server {
 }
 
 func (s *server) client() *Client {
-	return &Client{Host: "ntfy.example.com", Topic: "example-topic", Token: "example-token", Transport: s}
+	return &Client{
+		Host: "ntfy.example.com", Topic: "example-topic", Token: "example-token", Transport: s,
+		Log: slog.New(slog.NewTextHandler(&s.logs, nil)),
+	}
 }
 
 func TestPublishRequest(t *testing.T) {
@@ -114,6 +120,34 @@ func TestPublishRetriesUntilNtfyIsBack(t *testing.T) {
 			t.Errorf("waited %v", waited)
 		}
 	})
+}
+
+func TestPublishRetriesWithOneIDWhenNoneIsGiven(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Minute)
+		defer cancel()
+		s := statuses(0, 200)
+		if err := s.client().Publish(ctx, message, ""); err != nil {
+			t.Fatal(err)
+		}
+		first, second := s.calls[0].body["sequence_id"], s.calls[1].body["sequence_id"]
+		if first == nil || first != second {
+			t.Errorf("got sequence IDs %v and %v", first, second)
+		}
+		if logs := s.logs.String(); strings.Count(logs, "trying again") != 1 || strings.Contains(logs, "example-t") {
+			t.Errorf("got logs %q", logs)
+		}
+	})
+}
+
+func TestPublishDoesNotRetryAnInvalidHost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Minute)
+	defer cancel()
+	client := statuses(200).client()
+	client.Host = "ntfy example"
+	if err := client.Publish(ctx, message, ""); !errors.Is(err, errRequest) {
+		t.Errorf("got %v", err)
+	}
 }
 
 func TestPublishGivesUpBeforeTheDeadline(t *testing.T) {
