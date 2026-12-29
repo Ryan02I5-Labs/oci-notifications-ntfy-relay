@@ -6,3 +6,4 @@ locked = true
 
 [tools]
 golangci-lint = "2.16.0"
+zizmor = "1.33.1"

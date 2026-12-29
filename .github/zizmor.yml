@@ -1,0 +1,6 @@
+# https://docs.zizmor.sh/audits/#dependabot-cooldown
+rules:
+  dependabot-cooldown:
+    config:
+      # GitHub's own default (https://github.blog/changelog/2026-07-14-dependabot-version-updates-introduce-default-package-cooldown/).
+      days: 3
