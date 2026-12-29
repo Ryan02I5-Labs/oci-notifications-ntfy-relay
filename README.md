@@ -68,18 +68,31 @@ HCP Terraform notification                 -> OCI API Gateway         -> relay -
 | ntfy priority | Used for |
 |---|---|
 | 5 | Critical: `CRITICAL` or `ERROR` alarms, critical Cloud Guard problems, OSMH exploit attempts, errored HCP Terraform runs. |
-| 4 | Warning: other firing alarms, high-risk Cloud Guard problems, OSMH failures. |
+| 4 | Warning: other firing alarms except `INFO`, high-risk Cloud Guard problems, OSMH failures. |
 | 3 | An alarm that ended because its metric stopped reporting (`RESET`), and OSMH event types the relay does not know. |
 | 2 (silent) | Recoveries, finished runs, runs waiting for confirmation, and informational messages, including HCP Terraform drift. |
 
 See [Messages](docs/messages.md) for the layout, duplicate handling and
 how to write alarm texts that read well on a phone.
 
+## Before you start
+
+- **A message can be lost.** The relay sends each message to ntfy once, and OCI
+  Notifications can
+  [delay or drop](https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm)
+  messages above 60 a minute. For alarms that you must not miss, also add an email
+  subscription to the same topic. See [Failed deliveries](docs/messages.md#failed-deliveries).
+- **Cost.** Oracle's [price list](https://www.oracle.com/cloud/price-list/) includes
+  2 million function invocations and 400,000 GB-seconds per month at no charge
+  (December 2026). API Gateway, needed only for HCP Terraform, is billed per call. Other
+  resources, such as image storage and networking, have their own prices.
+
 ## Quick start
 
 You need an OCI Functions application, a Container Registry (OCIR) repository in
 the same region, an OCI Vault, a Notifications topic, and an ntfy server that the
-function can reach over HTTPS. The commands use Docker with Buildx, the
+function can reach over HTTPS; from a private subnet, a server on the internet needs a
+[NAT gateway](docs/deploy.md#create-the-function). The commands use Docker with Buildx, the
 [OCI CLI](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/cliconcepts.htm) and
 the [Fn CLI](https://github.com/fnproject/cli) with a
 [context for your compartment](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionscreatefncontext.htm).
@@ -110,6 +123,7 @@ the [Fn CLI](https://github.com/fnproject/cli) with a
    fn config function "$APP" "$FN" OCI_VAULT_ID <vault-ocid>
    fn config function "$APP" "$FN" NTFY_TOPIC_SECRET_NAME ntfy-alert-topic
    fn config function "$APP" "$FN" NTFY_TOKEN_SECRET_NAME ntfy-function-relay-token
+   fn inspect function "$APP" "$FN" id   # the function OCID for the next steps
    ```
 
 4. **Add the IAM policies.** Create a dynamic group with the rule
@@ -122,7 +136,10 @@ the [Fn CLI](https://github.com/fnproject/cli) with a
    Allow dynamic-group <function-group> to read secret-bundles in compartment id <vault-compartment-ocid> where all {target.secret.name='ntfy-function-relay-token'}
    ```
 
-5. **Subscribe the function to your topic and send a test message:**
+5. **Subscribe the function to your topic and send a test message.** If you are not an
+   administrator, you need
+   [`FN_INVOCATION`](https://docs.oracle.com/en-us/iaas/Content/Notification/Tasks/create-subscription-function.htm)
+   on the function, which `use fn-invocation` grants, and access to the topic:
 
    ```bash
    oci ons subscription create --protocol ORACLE_FUNCTIONS \
@@ -174,10 +191,12 @@ configuration keys. Read the [upgrade guide](docs/upgrading.md) before you move 
 
 ## Help and contributing
 
+One person maintains this project. Only the latest release gets security fixes.
+
 Ask questions and report bugs in
 [GitHub issues](https://github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/issues);
 remove topics, tokens and other private values first. To change the code, see
-[CONTRIBUTING.md](CONTRIBUTING.md). The tests run inside the image:
+[CONTRIBUTING.md](CONTRIBUTING.md). Release images run `func.py`; its tests run inside the image:
 
 ```bash
 docker build --target test .

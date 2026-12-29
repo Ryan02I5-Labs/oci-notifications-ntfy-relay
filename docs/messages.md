@@ -14,7 +14,7 @@ Body:   <explanation>
 | State | Tag | Priority | Used for |
 |---|---|---|---|
 | `CRITICAL` | `rotating_light` | 5 | Alarms with severity `CRITICAL` or `ERROR`, Cloud Guard risk `CRITICAL`, OSMH exploit attempts, errored HCP Terraform runs. |
-| `WARNING` | `warning` | 4 | Other firing alarms, Cloud Guard risk `HIGH`, OSMH crashes and failures. |
+| `WARNING` | `warning` | 4 | Other firing alarms except `INFO`, Cloud Guard risk `HIGH`, OSMH crashes and failures. |
 | `RESET` | `information_source` | 3 | An alarm that ended because its metric stopped reporting. |
 | `INFO` | `information_source` | 2 | Alarms with severity `INFO`, other Cloud Guard problems, routine OSMH events, and other HCP Terraform notifications such as `assessment:drifted`. OSMH event types the relay does not know use priority 3. |
 | `NEEDS CONFIRMATION` | `hourglass_flowing_sand` | 2 | HCP Terraform runs that wait for a confirmation or a policy override. |
@@ -117,4 +117,5 @@ source: OCI Alarm · state: REPEAT   来源：OCI Alarm · 状态：触发中（
 - An unknown value means English. `LANG` and `LC_ALL` have no effect.
 
 To add a language, add its [BCP 47](https://www.rfc-editor.org/rfc/rfc5646) tag to
-`TRANSLATIONS` in [`func.py`](../func.py). The tests fail when a text is missing or unused.
+`TRANSLATIONS` in [`func.py`](../func.py) and to
+[`translations.go`](../internal/event/translations.go). The tests fail when a text is missing or unused.
