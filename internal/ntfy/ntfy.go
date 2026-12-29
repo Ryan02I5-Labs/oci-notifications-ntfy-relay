@@ -4,6 +4,7 @@ package ntfy
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	crand "crypto/rand"
 	"encoding/json"
@@ -44,7 +45,8 @@ type Client struct {
 	Token string
 	// Transport is http.DefaultTransport when nil.
 	Transport http.RoundTripper
-	// Log receives a warning for every attempt that is followed by another one.
+	// Log receives a warning for every attempt that is followed by another one. It is
+	// slog.Default when nil.
 	Log *slog.Logger
 }
 
@@ -125,7 +127,7 @@ func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID 
 		if time.Until(deadline) < pause+publishTimeout {
 			return fmt.Errorf("gave up retrying: %w", err)
 		}
-		c.Log.WarnContext(ctx, "ntfy did not accept the message; trying again", "error", err, "wait", pause.String())
+		cmp.Or(c.Log, slog.Default()).WarnContext(ctx, "ntfy did not accept the message; trying again", "error", err, "wait", pause.String())
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("stopped retrying: %w", err)

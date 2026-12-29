@@ -140,6 +140,18 @@ func TestPublishRetriesWithOneIDWhenNoneIsGiven(t *testing.T) {
 	})
 }
 
+func TestPublishRetriesWithoutALog(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Minute)
+		defer cancel()
+		client := statuses(503, 200).client()
+		client.Log = nil
+		if err := client.Publish(ctx, message, "oci-1"); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
 func TestPublishDoesNotRetryAnInvalidHost(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Minute)
 	defer cancel()
