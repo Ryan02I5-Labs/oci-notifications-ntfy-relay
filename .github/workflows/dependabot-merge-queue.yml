@@ -49,8 +49,10 @@ jobs:
 
       - name: Create an installation token
         id: token
+        # claude-code-action can read a long-lived token, so a maintainer merges its updates.
         if: >-
           steps.metadata.outputs.package-ecosystem != 'docker' &&
+          !contains(steps.metadata.outputs.dependency-names, 'anthropics/claude-code-action') &&
           contains(fromJSON('["version-update:semver-patch","version-update:semver-minor"]'), steps.metadata.outputs.update-type)
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
