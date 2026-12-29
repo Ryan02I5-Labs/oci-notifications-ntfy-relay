@@ -61,6 +61,17 @@ A message longer than ntfy's default limit of 4,096 bytes is cut.
   that is the commit subject.
 - The click link opens the run. Workspace notifications such as drift have no link.
 
+## Lost messages
+
+The relay sends each message to ntfy once. If ntfy cannot be reached or refuses the message
+at that moment, the message is lost: OCI Notifications repeats a delivery that could not
+reach the function, not one that the function received. The relay logs
+`ntfy-relay handler error` (see [Troubleshooting](deploy.md#troubleshooting)).
+
+For alarms that must not be missed, also add an
+[email subscription](https://docs.oracle.com/en-us/iaas/Content/Notification/Tasks/create-subscription-email.htm)
+to the same OCI Notifications topic.
+
 ## Duplicate deliveries
 
 OCI Notifications delivers each message
