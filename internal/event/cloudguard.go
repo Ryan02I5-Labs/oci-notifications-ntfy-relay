@@ -31,16 +31,16 @@ func (f Formatter) cloudGuard(payload object) Message {
 		event = "resolved"
 	}
 
-	tag := tagInfo
+	rank := info
 	word := ""
 	switch {
 	case event == "dismissed", event == "resolved":
 		// A dismissed problem was not fixed, so the title says which of the two it is.
-		tag, word = tagDone, strings.ToUpper(f.t(event))
+		rank, word = done, strings.ToUpper(f.t(event))
 	case risk == "CRITICAL":
-		tag = tagCritical
+		rank = critical
 	case risk == "HIGH":
-		tag = tagWarning
+		rank = warning
 	}
 
 	lines := []string{
@@ -61,5 +61,5 @@ func (f Formatter) cloudGuard(payload object) Message {
 		field{"last_detected", f.time(details.str("lastDetected"))},
 		field{"problem_id", data.str("resourceId")},
 	)...)
-	return Message{Title: title(cmp.Or(word, f.state(tag)), problem), Text: text(lines), Tag: tag, Priority: priority(tag)}
+	return f.message(rank, word, problem, lines)
 }

@@ -34,22 +34,22 @@ func (f Formatter) FromHCP(body []byte) (Message, error) {
 			f.meta("HCP Terraform", field{"trigger", "verification"}, field{"organization", organization}, field{"workspace", workspace}),
 		}
 		lines = append(lines, f.details(field{"notification_configuration_id", id})...)
-		return Message{Source: "hcp-terraform", Title: title(f.t("TEST NOTIFICATION"), target), Text: text(lines), Tag: tagInfo, Priority: prioritySilent}, nil
+		return f.hcp(info, f.t("TEST NOTIFICATION"), target, lines, ""), nil
 	}
 
 	status := notification.str("run_status")
-	tag := hcpTag(strings.ToLower(status), strings.ToLower(trigger))
-	word := f.state(tag)
+	rank := hcpLevel(strings.ToLower(status), strings.ToLower(trigger))
+	word := ""
 	reason = cmp.Or(reason, status)
 
 	var lines []string
-	if tag == tagWaiting {
+	if rank == waiting {
 		// HCP's own reason ("Cost Estimated - Needs Confirmation") names a stage of the run,
 		// not what to do.
 		reason = ""
 		lines = append(lines, f.t("The run waits for confirmation: confirm or discard the apply (or override the policy check) in HCP Terraform."))
 	}
-	if tag == tagDone {
+	if rank == done {
 		// Nothing was reported broken before a finished run, so it is not a recovery.
 		word = f.t("COMPLETED")
 	}
@@ -68,24 +68,33 @@ func (f Formatter) FromHCP(body []byte) (Message, error) {
 	if reason != "" {
 		what = reason + " · " + what
 	}
-	return Message{Source: "hcp-terraform", Title: title(word, what), Text: text(lines), Tag: tag, Priority: priority(tag), Click: url}, nil
+	return f.hcp(rank, word, what, lines, url), nil
 }
 
-// hcpTag looks at both the run status and the trigger, because a run:needs_attention
+func (f Formatter) hcp(rank level, word, what string, lines []string, click string) Message {
+	message := f.message(rank, word, what, lines)
+	message.Source, message.Click = "hcp-terraform", click
+	return message
+}
+
+// hcpLevel looks at both the run status and the trigger, because a run:needs_attention
 // notification can carry a status such as "planned".
-func hcpTag(status, trigger string) string {
+func hcpLevel(status, trigger string) level {
 	either := func(word string) bool {
 		return strings.Contains(status, word) || strings.Contains(trigger, word)
 	}
 	switch {
+	case status == "canceled", status == "force_canceled":
+		// HCP Terraform sends a canceled run with the trigger run:errored too.
+		return info
 	case either("error"):
-		return tagCritical
+		return failed
 	case either("attention"):
-		return tagWaiting
+		return waiting
 	case status == "applied", status == "planned_and_finished", status == "completed",
 		status == "" && strings.Contains(trigger, "completed"):
-		return tagDone
+		return done
 	default:
-		return tagInfo
+		return info
 	}
 }

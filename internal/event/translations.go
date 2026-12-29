@@ -89,7 +89,6 @@ var translations = map[string]map[string]string{
 		"run_id":                        "运行 ID",
 		"run_url":                       "查看运行",
 		"HCP Terraform notification verification": "HCP Terraform 测试通知",
-		"verification request":                    "测试请求",
 		"The run waits for confirmation: confirm or discard the apply (or override the policy check) in HCP Terraform.": "有一次运行在等你确认。请到 HCP Terraform 确认或放弃 apply；如果卡在策略检查，也可以选择放行。",
 	},
 }

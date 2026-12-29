@@ -34,18 +34,20 @@ func (f Formatter) alarm(payload object, raw string) Message {
 	// so it ranks below a firing alarm but is not silent like a recovery.
 	reset := kind == "RESET"
 
-	tag := tagWarning
+	rank := warning
 	switch {
 	case recovered:
-		tag = tagDone
-	case reset, severity == "INFO":
-		tag = tagInfo
+		rank = done
+	case reset:
+		rank = notice
+	case severity == "INFO":
+		rank = info
 	case severity == "CRITICAL", severity == "ERROR":
-		tag = tagCritical
+		rank = critical
 	}
-	word, rank := f.state(tag), priority(tag)
+	word := f.t(levels[rank].word)
 	if reset {
-		word, rank = f.t("RESET"), priorityDefault
+		word = f.t("RESET")
 	}
 
 	// The title carries the state of an ended alarm and the severity of a firing one; the
@@ -80,7 +82,9 @@ func (f Formatter) alarm(payload object, raw string) Message {
 	lines = append(lines, f.details(field{"alarm_url", click})...)
 
 	name := cmp.Or(dropUnresolved(payload.str("title")), f.t("OCI notification"))
-	return Message{Title: title(word, name), Text: text(lines), Tag: tag, Priority: rank, Click: click}
+	message := f.message(rank, word, name, lines)
+	message.Click = click
+	return message
 }
 
 func (f Formatter) alarmType(kind string) string {

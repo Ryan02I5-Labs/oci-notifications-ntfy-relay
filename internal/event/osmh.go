@@ -47,7 +47,6 @@ func (n OCI) isOSMH() bool {
 func (f Formatter) osmh(payload object, instance *ManagedInstance) Message {
 	data := payload.object("data")
 	kind := payload.str("eventType")
-	known := osmhLabels[kind] != ""
 	label := cmp.Or(f.t(osmhLabels[kind]), trimPrefixFold(kind, osmhPrefix), f.t("OSMH event"))
 
 	name := cmp.Or(data.str("resourceName"), data.str("resourceId"))
@@ -67,24 +66,14 @@ func (f Formatter) osmh(payload object, instance *ManagedInstance) Message {
 		)
 	}
 
-	tag := tagInfo
+	rank := osmhLevel(kind)
 	next := "review this managed instance in OCI OS Management Hub before scheduling maintenance."
+	word := ""
 	switch {
 	case kind == osmhExploit:
-		tag = tagCritical
 		next = "review the managed instance and investigate the related security advisory before changing packages."
-	case strings.Contains(kind, "crash"), strings.Contains(kind, "fail"), strings.Contains(kind, "error"):
-		tag = tagWarning
-	case known && instance != nil && instance.Updates.Total == 0:
-		tag = tagDone
-	}
-	word, rank := f.state(tag), priority(tag)
-	if tag == tagDone {
-		word = f.t("COMPLETED")
-	}
-	if tag == tagInfo && !known {
-		// An event type that is not known here is not silent like the routine ones.
-		rank = priorityDefault
+	case rank == info && instance != nil && instance.Updates.Total == 0:
+		rank, word = done, f.t("COMPLETED")
 	}
 
 	lines := []string{what, f.meta("OCI OS Management Hub",
@@ -96,7 +85,27 @@ func (f Formatter) osmh(payload object, instance *ManagedInstance) Message {
 	)}
 	lines = append(lines, extra...)
 	lines = append(lines, f.field("next_hop", f.t(next)))
-	return Message{Title: title(word, name+f.t(": ")+label), Text: text(lines), Tag: tag, Priority: rank}
+	return f.message(rank, word, name+f.t(": ")+label, lines)
+}
+
+func osmhLevel(kind string) level {
+	switch strings.TrimPrefix(kind, osmhPrefix) {
+	case "createevent.exploitattempt":
+		return critical
+	case "createevent.kerneloops",
+		"createevent.managementstation.setmanagementstationhealthstate.unavailable",
+		"createevent.managementstation.setmanagementstationhealthstate.unhealthy":
+		return warning
+	}
+	switch {
+	case strings.Contains(kind, "crash"), strings.Contains(kind, "fail"), strings.Contains(kind, "error"):
+		// Also catches failures that Oracle adds later.
+		return warning
+	case osmhLabels[kind] != "":
+		return info
+	default:
+		return notice
+	}
 }
 
 func (f Formatter) updates(updates Updates) string {

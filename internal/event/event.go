@@ -11,23 +11,34 @@ import (
 	"unicode/utf8"
 )
 
-// The first tag of a message; ntfy shows its emoji in front of the title
-// (https://docs.ntfy.sh/publish/#tags-emojis).
+// level says how urgent a message is.
+type level int
+
 const (
-	tagCritical = "rotating_light"
-	tagWarning  = "warning"
-	tagDone     = "white_check_mark"
-	tagInfo     = "information_source"
-	tagWaiting  = "hourglass_flowing_sand"
+	notice level = iota // Not silent: the relay does not know how important it is.
+	info
+	done
+	waiting
+	failed // A failure that can wait until the morning.
+	warning
+	critical
 )
 
-// ntfy priorities (https://docs.ntfy.sh/publish/#message-priority).
-const (
-	prioritySilent  = 2
-	priorityDefault = 3
-	priorityHigh    = 4
-	priorityUrgent  = 5
-)
+// levels holds what ntfy shows for a level. The tag is an emoji in front of the title
+// (https://docs.ntfy.sh/publish/#tags-emojis). Priority 2 is silent and 3 is the default; 4
+// and 5 are more intrusive (https://docs.ntfy.sh/publish/#message-priority).
+var levels = [...]struct {
+	tag, word string
+	priority  int
+}{
+	notice:   {"information_source", "INFO", 3},
+	info:     {"information_source", "INFO", 2},
+	done:     {"white_check_mark", "RESOLVED", 2},
+	waiting:  {"hourglass_flowing_sand", "NEEDS CONFIRMATION", 2},
+	failed:   {"warning", "WARNING", 3},
+	warning:  {"warning", "WARNING", 4},
+	critical: {"rotating_light", "CRITICAL", 5},
+}
 
 const (
 	// maxText is ntfy's default message size in bytes (message-size-limit,
@@ -125,35 +136,16 @@ func (f Formatter) details(fields ...field) []string {
 	return lines
 }
 
-// state is the word that opens a title.
-func (f Formatter) state(tag string) string {
-	switch tag {
-	case tagCritical:
-		return f.t("CRITICAL")
-	case tagWarning:
-		return f.t("WARNING")
-	case tagDone:
-		return f.t("RESOLVED")
-	case tagWaiting:
-		return f.t("NEEDS CONFIRMATION")
-	default:
-		return f.t("INFO")
+// message puts the parts together. The title opens with word, or with the word of the level
+// when word is empty.
+func (f Formatter) message(rank level, word, what string, lines []string) Message {
+	shown := levels[rank]
+	return Message{
+		Title:    cmp.Or(word, f.t(shown.word)) + " · " + what,
+		Text:     text(lines),
+		Tag:      shown.tag,
+		Priority: shown.priority,
 	}
-}
-
-func priority(tag string) int {
-	switch tag {
-	case tagCritical:
-		return priorityUrgent
-	case tagWarning:
-		return priorityHigh
-	default:
-		return prioritySilent
-	}
-}
-
-func title(state, what string) string {
-	return state + " · " + what
 }
 
 func text(lines []string) string {
