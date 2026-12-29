@@ -1,0 +1,208 @@
+// Package ntfy publishes messages to one ntfy topic.
+package ntfy
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+	"unicode/utf8"
+
+	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/event"
+)
+
+const (
+	// maxTitle is the longest title in bytes that ntfy accepts (messageTitleSizeLimit,
+	// https://github.com/binwiederhier/ntfy/blob/v2.40.0/server/server.go).
+	maxTitle = 1024
+	// searchWindow covers the two hours for which OCI Notifications retries by default
+	// (https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm).
+	// ntfy caches messages for 12 hours by default (https://docs.ntfy.sh/config/).
+	searchWindow = "3h"
+
+	searchTimeout  = 5 * time.Second
+	publishTimeout = 15 * time.Second
+	firstWait      = 2 * time.Second
+	longestWait    = time.Minute
+)
+
+// Client publishes to one topic. Its errors never contain the topic or the token.
+type Client struct {
+	// Host is the server's name without a scheme; the client always uses HTTPS.
+	Host  string
+	Topic string
+	Token string
+	// Transport is http.DefaultTransport when nil.
+	Transport http.RoundTripper
+}
+
+// StatusError is an answer from ntfy other than success.
+type StatusError struct {
+	Code       int
+	retryAfter time.Duration
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("ntfy answered %d %s", e.Code, http.StatusText(e.Code))
+}
+
+// Published reports whether the topic's cache holds a message with this sequence ID
+// (https://docs.ntfy.sh/subscribe/api/#poll-for-messages).
+func (c *Client) Published(ctx context.Context, sequenceID string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
+	defer cancel()
+	response, err := c.do(ctx, http.MethodGet, "/"+url.PathEscape(c.Topic)+"/json?poll=1&since="+searchWindow, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = response.Body.Close() }()
+
+	lines := bufio.NewReader(response.Body)
+	for {
+		line, err := lines.ReadBytes('\n')
+		var message struct {
+			Event      string `json:"event"`
+			SequenceID string `json:"sequence_id"`
+		}
+		if json.Unmarshal(line, &message) == nil && message.Event == "message" && message.SequenceID == sequenceID {
+			return true, nil
+		}
+		if errors.Is(err, io.EOF) {
+			return false, nil
+		}
+		if err != nil {
+			return false, withoutURL(err)
+		}
+	}
+}
+
+// Publish sends the message. While ntfy is unreachable, overloaded or failing, it tries
+// again with growing pauses, as long as the context's deadline leaves time for another
+// attempt; without a deadline it tries once. Every attempt has the same sequence ID, so
+// ntfy shows one message even when an attempt succeeded but its answer was lost.
+func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID string) error {
+	// JSON carries UTF-8 titles as they are; a Title header would need RFC 2047 encoding
+	// (https://docs.ntfy.sh/publish/#publish-as-json).
+	body, err := encode(map[string]any{
+		"topic":    c.Topic,
+		"title":    cut(message.Title, maxTitle),
+		"message":  message.Text,
+		"tags":     []string{message.Tag},
+		"priority": message.Priority,
+	}, map[string]string{"click": message.Click, "sequence_id": sequenceID})
+	if err != nil {
+		return err
+	}
+	deadline, retry := ctx.Deadline()
+	for wait := firstWait; ; wait = min(2*wait, longestWait) {
+		err := c.publishOnce(ctx, body)
+		if err == nil || !retry || !temporary(err) {
+			return err
+		}
+		pause := jitter(wait)
+		if status := new(StatusError); errors.As(err, &status) {
+			pause = max(pause, status.retryAfter)
+		}
+		if time.Until(deadline) < pause+publishTimeout {
+			return fmt.Errorf("gave up retrying: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("stopped retrying: %w", err)
+		case <-time.After(pause):
+		}
+	}
+}
+
+func (c *Client) publishOnce(ctx context.Context, body []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, publishTimeout)
+	defer cancel()
+	response, err := c.do(ctx, http.MethodPost, "/", body)
+	if err != nil {
+		return err
+	}
+	return response.Body.Close()
+}
+
+// do sends one request and returns the response only when its status is 2xx.
+func (c *Client) do(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
+	request, err := http.NewRequestWithContext(ctx, method, "https://"+c.Host+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, withoutURL(err)
+	}
+	request.Header.Set("Authorization", "Bearer "+c.Token)
+	client := http.Client{
+		Transport: c.Transport,
+		// A redirect means that the host is wrong. Following it could turn the POST into a GET
+		// and report a message that was never published.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, withoutURL(err)
+	}
+	if response.StatusCode/100 != 2 {
+		_ = response.Body.Close()
+		seconds, _ := strconv.Atoi(response.Header.Get("Retry-After"))
+		return nil, &StatusError{Code: response.StatusCode, retryAfter: time.Duration(seconds) * time.Second}
+	}
+	return response, nil
+}
+
+// temporary reports whether the same request can succeed later. A refused token, topic or
+// message cannot; it needs someone to fix the configuration.
+func temporary(err error) bool {
+	status := new(StatusError)
+	if !errors.As(err, &status) {
+		return true
+	}
+	return status.Code >= 500 || status.Code == http.StatusTooManyRequests || status.Code == http.StatusRequestTimeout
+}
+
+// jitter returns between half of the pause and all of it, so that functions that failed
+// together do not retry together.
+func jitter(pause time.Duration) time.Duration {
+	return pause/2 + rand.N(pause/2) //nolint:gosec // Spreads load; it protects nothing.
+}
+
+// withoutURL drops the URL that net/http puts into its errors, because its path is the topic.
+func withoutURL(err error) error {
+	if wrapped := new(url.Error); errors.As(err, &wrapped) {
+		return wrapped.Err
+	}
+	return err
+}
+
+// encode adds the optional fields that have a value and returns the JSON. HTML escaping is
+// off because it would make URLs longer for no benefit.
+func encode(fields map[string]any, optional map[string]string) ([]byte, error) {
+	for name, value := range optional {
+		if value != "" {
+			fields[name] = value
+		}
+	}
+	var body bytes.Buffer
+	encoder := json.NewEncoder(&body)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(fields)
+	return body.Bytes(), err
+}
+
+// cut shortens a text to a number of bytes without splitting a character.
+func cut(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	for !utf8.RuneStart(text[limit]) {
+		limit--
+	}
+	return text[:limit]
+}
