@@ -310,6 +310,16 @@ not json
 	}
 }
 
+func TestSearchDoesNotWaitForASilentServer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		_, err := (&Client{Host: "ntfy.example.com", Transport: &silentServer{}}).Published(t.Context(), "oci-1")
+		if waited := time.Since(start); !errors.Is(err, context.DeadlineExceeded) || waited != 5*time.Second {
+			t.Errorf("waited %v, %v", waited, err)
+		}
+	})
+}
+
 func TestErrorsDoNotNameTheTopic(t *testing.T) {
 	for _, code := range []int{0, 403} {
 		_, err := statuses(code).client().Published(t.Context(), "oci-1")

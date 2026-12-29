@@ -85,7 +85,11 @@ func (f Formatter) osmh(payload object, instance *ManagedInstance) Message {
 	)}
 	lines = append(lines, extra...)
 	lines = append(lines, f.field("next_hop", f.t(next)))
-	return f.message(rank, word, name+f.t(": ")+label, lines)
+	title := label
+	if name != "" {
+		title = name + f.t(": ") + label
+	}
+	return f.message(rank, word, title, lines)
 }
 
 func osmhLevel(kind string) level {
