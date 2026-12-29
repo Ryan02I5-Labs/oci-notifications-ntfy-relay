@@ -32,7 +32,7 @@ const (
 	// It is one less because ntfy before 2.39 refuses a body of exactly that size
 	// (Peek in https://github.com/binwiederhier/ntfy/blob/v2.38.4/util/peek.go).
 	maxBody = 2*4096 - 1
-	// maxClick is the longest URL that is sent. It leaves room in maxBody for a title and a text.
+	// maxClick is the longest URL in JSON that is sent. It leaves room in maxBody for a title and a text.
 	maxClick = 2048
 	// maxAnswer is more than ntfy's answer to a message, which repeats the message.
 	maxAnswer = 64 * 1024
@@ -146,7 +146,7 @@ func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID 
 		"priority": message.Priority,
 	}
 	optional := map[string]string{"sequence_id": sequenceID}
-	if strings.HasPrefix(message.Click, "https://") && len(message.Click) <= maxClick {
+	if link, err := json.Marshal(message.Click); err == nil && len(link) <= maxClick && strings.HasPrefix(message.Click, "https://") {
 		optional["click"] = message.Click
 	}
 	body, err := encode(fields, optional)

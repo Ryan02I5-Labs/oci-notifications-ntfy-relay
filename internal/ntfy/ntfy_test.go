@@ -158,7 +158,7 @@ func TestPublishRetriesWithoutAConfirmation(t *testing.T) {
 }
 
 func TestPublishLeavesOutAnUnsuitableLink(t *testing.T) {
-	for _, click := range []string{"http://example.com/", "javascript:alert(1)", "https://example.com/" + strings.Repeat("a", 8192)} {
+	for _, click := range []string{"http://example.com/", "javascript:alert(1)", "https://example.com/" + strings.Repeat("a", 8192), "https://example.com/" + strings.Repeat("\x01", 1500)} {
 		s := statuses(200)
 		if err := s.client().Publish(t.Context(), event.Message{Title: "example", Text: "example", Click: click}, "oci-1"); err != nil {
 			t.Fatal(err)
