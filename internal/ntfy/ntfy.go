@@ -45,11 +45,22 @@ type Client struct {
 	Host  string
 	Topic string
 	Token string
-	// Transport is http.DefaultTransport when nil.
+	// Transport is, when nil, http.DefaultTransport with health checks.
 	Transport http.RoundTripper
 	// Log receives a warning for every attempt that is followed by another one. It is
 	// slog.Default when nil.
 	Log *slog.Logger
+}
+
+// defaultTransport checks a silent HTTP/2 connection and closes it when it is dead. Without the
+// check a request that times out leaves the connection open, and every retry would use it again
+// (https://pkg.go.dev/net/http#HTTP2Config). Both times together are shorter than publishTimeout.
+var defaultTransport = healthChecked(http.DefaultTransport.(*http.Transport))
+
+func healthChecked(base *http.Transport) *http.Transport {
+	transport := base.Clone()
+	transport.HTTP2 = &http.HTTP2Config{SendPingTimeout: 5 * time.Second, PingTimeout: 5 * time.Second}
+	return transport
 }
 
 // errRequest means that no request can be made from the settings.
@@ -163,7 +174,7 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 	}
 	request.Header.Set("Authorization", "Bearer "+c.Token)
 	client := http.Client{
-		Transport: c.Transport,
+		Transport: c.transport(),
 		// A redirect means that the host is wrong. Following it could turn the POST into a GET
 		// and report a message that was never published.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -182,6 +193,13 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 		return nil, &StatusError{Code: response.StatusCode, Reason: problem.Code, retryAfter: retryAfter(response.Header.Get("Retry-After"))}
 	}
 	return response, nil
+}
+
+func (c *Client) transport() http.RoundTripper {
+	if c.Transport != nil {
+		return c.Transport
+	}
+	return defaultTransport
 }
 
 // retryAfter reads a number of seconds or a date
