@@ -61,12 +61,25 @@ func TestUnusualOCIMessages(t *testing.T) {
 	}
 }
 
-func TestLongTextIsCutBetweenCharacters(t *testing.T) {
+func TestLongTextKeepsTheOtherLines(t *testing.T) {
 	formatter, _ := event.NewFormatter("en", time.UTC)
-	body := `{"title":"long","body":"a` + strings.Repeat("中", 2000) + `"}`
-	got := formatter.FromOCI(event.ParseOCI([]byte(body)), nil).Text
-	if want := "a" + strings.Repeat("中", 1365); got != want {
-		t.Errorf("got %d bytes ending in %q, want %d", len(got), got[len(got)-4:], len(want))
+	const link = "\nalarm_url: https://cloud.oracle.com/alarm"
+	for name, test := range map[string]struct{ body, state, end string }{
+		"long text": {"a" + strings.Repeat("中", 2000), "OK_TO_FIRING", "中…\nsource: OCI Alarm · state: OK_TO_FIRING" + link},
+		// Shortening the longer line is not enough.
+		"two long lines": {"a" + strings.Repeat("中", 2000), strings.Repeat("S", 9000), "中…\n…" + link},
+	} {
+		t.Run(name, func(t *testing.T) {
+			payload := `{"title":"long","type":"` + test.state + `","body":"` + test.body + `","alarmMetaData":[{"alarmUrl":"https://cloud.oracle.com/alarm"}]}`
+			got := formatter.FromOCI(event.ParseOCI([]byte(payload)), nil).Text
+			// A character has at most three bytes here, so at most two bytes are left.
+			if !utf8.ValidString(got) || len(got) > 4096 || len(got) < 4094 {
+				t.Errorf("got %d bytes, valid UTF-8: %t; want 4094 to 4096", len(got), utf8.ValidString(got))
+			}
+			if !strings.HasPrefix(got, "a中") || !strings.HasSuffix(got, test.end) {
+				t.Errorf("the message ends in %q, want %q", got[max(0, len(got)-120):], test.end)
+			}
+		})
 	}
 }
 
