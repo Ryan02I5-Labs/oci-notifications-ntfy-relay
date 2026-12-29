@@ -28,7 +28,9 @@ const (
 	maxTitle = 1024
 	// maxBody is the longest JSON in bytes that ntfy accepts: twice its default message size
 	// (transformBodyJSON in https://github.com/binwiederhier/ntfy/blob/v2.40.0/server/server.go).
-	maxBody = 2 * 4096
+	// It is one less because ntfy before 2.39 refuses a body of exactly that size
+	// (Peek in https://github.com/binwiederhier/ntfy/blob/v2.38.4/util/peek.go).
+	maxBody = 2*4096 - 1
 	// searchWindow covers the two hours for which OCI Notifications retries by default
 	// (https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm).
 	// ntfy caches messages for 12 hours by default (https://docs.ntfy.sh/config/).

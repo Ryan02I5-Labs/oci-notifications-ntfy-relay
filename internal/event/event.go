@@ -43,8 +43,10 @@ var levels = [...]struct {
 const (
 	// maxText is ntfy's default message size in bytes (message-size-limit,
 	// https://docs.ntfy.sh/config/). ntfy turns a longer message into an attachment or
-	// rejects it, so it is cut.
-	maxText = 4096
+	// rejects it, so it is cut. It is one less because ntfy before 2.39 treats a message of
+	// exactly that size as too long
+	// (Peek in https://github.com/binwiederhier/ntfy/blob/v2.38.4/util/peek.go).
+	maxText = 4096 - 1
 	// maxRaw is how many characters of an unrecognized payload a message shows.
 	maxRaw = 4000
 )
