@@ -50,6 +50,25 @@ jobs:
       - name: Build and test the image
         run: docker build --target test .
 
+      - name: Build the Go image
+        run: docker build --file go.Dockerfile --tag go-function .
+
+      - name: Call the Go image
+        # As OCI Functions does: over a Unix socket, without privileges, and with only /tmp
+        # writable. Without configuration the function must log that and close the
+        # connection, for which curl exits with 52.
+        run: |
+          mkdir --mode=777 "${RUNNER_TEMP}/iofs"
+          docker run --detach --name go-function --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges --network none --volume "${RUNNER_TEMP}/iofs:/iofs" \
+            --env FN_FORMAT=http-stream --env FN_LISTENER=unix:/iofs/fn.sock go-function
+          timeout 5 sh -c 'until [ -S "$0" ]; do sleep 0.1; done' "${RUNNER_TEMP}/iofs/fn.sock" || true
+          code=0
+          curl --silent --show-error --max-time 10 --unix-socket "${RUNNER_TEMP}/iofs/fn.sock" --data '{}' http://localhost/call || code=$?
+          docker logs go-function 2>&1 | tee "${RUNNER_TEMP}/go-function.log"
+          [ "${code}" = 52 ]
+          grep --quiet 'missing configuration: OCI_VAULT_ID' "${RUNNER_TEMP}/go-function.log"
+
   go:
     name: Go checks
     runs-on: ubuntu-24.04
