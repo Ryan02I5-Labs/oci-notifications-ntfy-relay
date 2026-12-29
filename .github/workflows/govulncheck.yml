@@ -1,0 +1,48 @@
+name: govulncheck
+
+# Checks the Go code and the standard library it is built with against the Go vulnerability
+# database (https://go.dev/doc/security/vuln/). It is apart from ci.yml because a vulnerability
+# published today can fail it on any commit, which must not hold up a merge or a release. The
+# daily run finds one that is published while nothing changes here.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "23 7 * * *"
+      timezone: Asia/Tokyo
+
+permissions: {}
+
+concurrency:
+  group: govulncheck-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  govulncheck:
+    name: Go vulnerabilities
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # A key of its own: with the default, this job and the Go checks compete for one cache
+          # (https://github.com/actions/setup-go/blob/v7.1.0/docs/advanced-usage.md#parallel-builds).
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+
+      - name: Check for known vulnerabilities
+        # Fails only for a vulnerability in code that is called.
+        run: go tool -modfile=tools/go.mod govulncheck ./...
