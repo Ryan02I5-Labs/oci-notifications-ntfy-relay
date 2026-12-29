@@ -73,6 +73,9 @@ func (f Formatter) FromOCI(n OCI, instance *ManagedInstance) Message {
 	case n.isCloudGuard():
 		message = f.cloudGuard(n.payload)
 		message.Source = "cloud-guard"
+	case n.isEvent():
+		message = f.ociEvent(n.payload)
+		message.Source = "events"
 	default:
 		message = f.alarm(n.payload, n.raw)
 		message.Source = "monitoring"
