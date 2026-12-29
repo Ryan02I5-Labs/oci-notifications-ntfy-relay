@@ -1,0 +1,252 @@
+package ntfy
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/event"
+)
+
+var message = event.Message{Title: "CRITICAL · 示例", Text: "a < b", Tag: "rotating_light", Priority: 5, Click: "https://example.com/?a=1&b=2"}
+
+type call struct {
+	method, url, token string
+	body               map[string]any
+}
+
+// server answers one reply per request, and the last one again after that. A status of 0
+// is a connection error.
+type server struct {
+	replies []http.Response
+	calls   []call
+	logs    bytes.Buffer
+}
+
+func (s *server) RoundTrip(request *http.Request) (*http.Response, error) {
+	got := call{method: request.Method, url: request.URL.String(), token: request.Header.Get("Authorization")}
+	if content, err := io.ReadAll(request.Body); err != nil {
+		return nil, err
+	} else if len(content) > 0 {
+		if err := json.Unmarshal(content, &got.body); err != nil {
+			return nil, err
+		}
+	}
+	reply := s.replies[min(len(s.calls), len(s.replies)-1)]
+	s.calls = append(s.calls, got)
+	if reply.StatusCode == 0 {
+		return nil, errors.New("connection refused")
+	}
+	reply.Request = request
+	if reply.Body == nil {
+		reply.Body = http.NoBody
+	}
+	return &reply, nil
+}
+
+func statuses(codes ...int) *server {
+	s := &server{}
+	for _, code := range codes {
+		s.replies = append(s.replies, http.Response{StatusCode: code})
+	}
+	return s
+}
+
+func (s *server) client() *Client {
+	return &Client{
+		Host: "ntfy.example.com", Topic: "example-topic", Token: "example-token", Transport: s,
+		Log: slog.New(slog.NewTextHandler(&s.logs, nil)),
+	}
+}
+
+func TestPublishRequest(t *testing.T) {
+	s := statuses(200)
+	if err := s.client().Publish(t.Context(), message, "oci-1"); err != nil {
+		t.Fatal(err)
+	}
+	got := s.calls[0]
+	if got.method != "POST" || got.url != "https://ntfy.example.com/" || got.token != "Bearer example-token" {
+		t.Errorf("got %+v", got)
+	}
+	for field, want := range map[string]any{
+		"topic": "example-topic", "title": message.Title, "message": "a < b", "priority": 5.0, "click": message.Click, "sequence_id": "oci-1",
+	} {
+		if got.body[field] != want {
+			t.Errorf("%s: got %v, want %v", field, got.body[field], want)
+		}
+	}
+
+	if err := s.client().Publish(t.Context(), event.Message{Title: strings.Repeat("中", 400)}, ""); err != nil {
+		t.Fatal(err)
+	}
+	got = s.calls[1]
+	if title := got.body["title"]; title != strings.Repeat("中", 341) {
+		t.Errorf("a long title was not cut to 1024 bytes: %v", title)
+	}
+	for _, field := range []string{"click", "sequence_id"} {
+		if _, ok := got.body[field]; ok {
+			t.Errorf("an empty %s was sent", field)
+		}
+	}
+}
+
+func TestPublishRetriesUntilNtfyIsBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Minute)
+		defer cancel()
+		s := statuses(0, 503, 429, 502, 500, 408, 200)
+		start := time.Now()
+		if err := s.client().Publish(ctx, message, "oci-1"); err != nil {
+			t.Fatal(err)
+		}
+		if len(s.calls) != 7 {
+			t.Errorf("got %d attempts, want 7", len(s.calls))
+		}
+		for _, each := range s.calls {
+			if each.body["sequence_id"] != "oci-1" {
+				t.Error("an attempt had another sequence ID")
+			}
+		}
+		// The pauses are at most 2, 4, 8, 16, 32 and 60 seconds, and at least half of that.
+		if waited := time.Since(start); waited < 61*time.Second || waited > 122*time.Second {
+			t.Errorf("waited %v", waited)
+		}
+	})
+}
+
+func TestPublishRetriesWithOneIDWhenNoneIsGiven(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Minute)
+		defer cancel()
+		s := statuses(0, 200)
+		if err := s.client().Publish(ctx, message, ""); err != nil {
+			t.Fatal(err)
+		}
+		first, second := s.calls[0].body["sequence_id"], s.calls[1].body["sequence_id"]
+		if first == nil || first != second {
+			t.Errorf("got sequence IDs %v and %v", first, second)
+		}
+		if logs := s.logs.String(); strings.Count(logs, "trying again") != 1 || strings.Contains(logs, "example-t") {
+			t.Errorf("got logs %q", logs)
+		}
+	})
+}
+
+func TestPublishRetriesWithoutALog(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Minute)
+		defer cancel()
+		client := statuses(503, 200).client()
+		client.Log = nil
+		if err := client.Publish(ctx, message, "oci-1"); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func TestPublishDoesNotRetryAnInvalidHost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Minute)
+	defer cancel()
+	client := statuses(200).client()
+	client.Host = "ntfy example"
+	if err := client.Publish(ctx, message, ""); !errors.Is(err, errRequest) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestPublishGivesUpBeforeTheDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Minute)
+		defer cancel()
+		s := statuses(503)
+		start := time.Now()
+		err := s.client().Publish(ctx, message, "oci-1")
+		if status := new(StatusError); !errors.As(err, &status) || status.Code != 503 {
+			t.Errorf("got %v", err)
+		}
+		if waited := time.Since(start); ctx.Err() != nil || waited < 48*time.Minute {
+			t.Errorf("gave up after %v", waited)
+		}
+		if len(s.calls) < 50 || len(s.calls) > 110 {
+			t.Errorf("got %d attempts", len(s.calls))
+		}
+	})
+}
+
+func TestPublishWaitsAsLongAsNtfyAsks(t *testing.T) {
+	for name, header := range map[string]func() string{
+		"seconds": func() string { return "300" },
+		"date":    func() string { return time.Now().Add(5 * time.Minute).UTC().Format(http.TimeFormat) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 50*time.Minute)
+				defer cancel()
+				s := statuses(429, 200)
+				s.replies[0].Header = http.Header{"Retry-After": {header()}}
+				start := time.Now()
+				if err := s.client().Publish(ctx, message, ""); err != nil {
+					t.Fatal(err)
+				}
+				if waited := time.Since(start); waited != 5*time.Minute {
+					t.Errorf("waited %v", waited)
+				}
+			})
+		})
+	}
+}
+
+func TestPublishDoesNotRetryWhatCannotSucceed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Minute)
+		defer cancel()
+		for _, code := range []int{302, 400, 401, 403, 404, 413} {
+			s := statuses(code, 200)
+			err := s.client().Publish(ctx, message, "")
+			if status := new(StatusError); !errors.As(err, &status) || status.Code != code || len(s.calls) != 1 {
+				t.Errorf("%d: got %v after %d attempts", code, err, len(s.calls))
+			}
+		}
+	})
+}
+
+func TestPublishTriesOnceWithoutADeadline(t *testing.T) {
+	s := statuses(503)
+	if err := s.client().Publish(t.Context(), message, ""); err == nil || len(s.calls) != 1 {
+		t.Errorf("got %v after %d attempts", err, len(s.calls))
+	}
+}
+
+func TestPublished(t *testing.T) {
+	const cached = `{"event":"open","sequence_id":"oci-open"}
+not json
+{"event":"message","sequence_id":"oci-1"}
+{"event":"message","sequence_id":"oci-last"}`
+	for id, want := range map[string]bool{"oci-1": true, "oci-last": true, "oci-2": false, "oci-open": false} {
+		s := &server{replies: []http.Response{{StatusCode: 200, Body: io.NopCloser(strings.NewReader(cached))}}}
+		got, err := s.client().Published(t.Context(), id)
+		if err != nil || got != want {
+			t.Errorf("%s: got %v, %v", id, got, err)
+		}
+		if url := s.calls[0].url; url != "https://ntfy.example.com/example-topic/json?poll=1&since=3h" {
+			t.Errorf("got %s", url)
+		}
+	}
+}
+
+func TestErrorsDoNotNameTheTopic(t *testing.T) {
+	for _, code := range []int{0, 403} {
+		_, err := statuses(code).client().Published(t.Context(), "oci-1")
+		if err == nil || strings.Contains(err.Error(), "example-t") {
+			t.Errorf("got %v", err)
+		}
+	}
+}
