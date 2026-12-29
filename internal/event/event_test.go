@@ -115,16 +115,22 @@ func TestLevels(t *testing.T) {
 		{hcp, "errored", "run:errored", "WARNING", "警告", "warning", 3},
 	} {
 		body := []byte(fmt.Sprintf(bodies[test.source], test.value, test.kind))
-		for word, formatter := range map[string]event.Formatter{test.word: english, test.translation: chinese} {
+		for _, language := range []struct {
+			formatter event.Formatter
+			word      string
+		}{{english, test.word}, {chinese, test.translation}} {
 			var got event.Message
 			if test.source == hcp {
-				got, _ = formatter.FromHCP(body)
+				var err error
+				if got, err = language.formatter.FromHCP(body); err != nil {
+					t.Fatal(err)
+				}
 			} else {
-				got = formatter.FromOCI(event.ParseOCI(body), nil)
+				got = language.formatter.FromOCI(event.ParseOCI(body), nil)
 			}
-			if !strings.HasPrefix(got.Title, word+" · ") || got.Tag != test.tag || got.Priority != test.priority {
+			if !strings.HasPrefix(got.Title, language.word+" · ") || got.Tag != test.tag || got.Priority != test.priority {
 				t.Errorf("%s %s %s: got %q, %s, %d, want %s, %s, %d", test.source, test.value, test.kind,
-					got.Title, got.Tag, got.Priority, word, test.tag, test.priority)
+					got.Title, got.Tag, got.Priority, language.word, test.tag, test.priority)
 			}
 		}
 	}
