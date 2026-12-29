@@ -119,6 +119,12 @@ matches the event types you want and publishes to the subscribed topic:
 
 ## Troubleshooting
 
+The relay's log lines are in the application's
+[function logs](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsexportingfunctionlogfiles.htm);
+turn them on first. A changed policy or dynamic group can take
+[15 minutes](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsaccessingociresources.htm)
+to have an effect.
+
 The relay logs errors and warnings by default. With `LOG_LEVEL=DEBUG` it also logs each
 published message with its title, but library debug logs stay off because they could
 contain the ntfy topic.
