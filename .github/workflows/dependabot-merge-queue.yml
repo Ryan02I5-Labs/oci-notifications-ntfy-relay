@@ -17,8 +17,18 @@ name: Dependabot merge queue
 #
 # Major updates arrive as their own pull requests (dependabot.yml groups only minor and patch) and
 # the Docker base image changes the runtime, so both are left to a maintainer.
+#
+# On `pull_request` GitHub runs this file as the pull request changes it, so a new version of an
+# action below would get the private key before anyone has merged it. A pull request that changes
+# only this file is therefore left to a maintainer, and dependabot.yml gives these actions pull
+# requests of their own.
 
-on: pull_request
+on:
+  pull_request:
+    # Skips the workflow when no other file changes
+    # (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore).
+    paths-ignore:
+      - .github/workflows/dependabot-merge-queue.yml
 
 permissions: {}
 
