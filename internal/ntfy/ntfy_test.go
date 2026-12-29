@@ -245,6 +245,8 @@ func TestPublishDoesNotRetryWhatCannotSucceed(t *testing.T) {
 		defer cancel()
 		for _, code := range []int{302, 400, 401, 403, 404, 413} {
 			s := statuses(code, 200)
+			// Without a location, the HTTP client would not follow a redirect anyway.
+			s.replies[0].Header = http.Header{"Location": {"https://other.example.com/"}}
 			err := s.client().Publish(ctx, message, "")
 			if status := new(StatusError); !errors.As(err, &status) || status.Code != code || len(s.calls) != 1 {
 				t.Errorf("%d: got %v after %d attempts", code, err, len(s.calls))

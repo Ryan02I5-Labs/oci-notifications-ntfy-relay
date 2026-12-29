@@ -24,6 +24,7 @@ import (
 
 	fdk "github.com/fnproject/fdk-go"
 
+	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/event"
 	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/relay"
 )
 
@@ -205,6 +206,7 @@ func TestSettings(t *testing.T) {
 		"OCI_VAULT_ID": "example-vault", "NTFY_HOST": " ntfy.example.com ",
 		"NTFY_TOPIC_SECRET_NAME": "topic-name", "NTFY_TOKEN_SECRET_NAME": "token-name",
 		"HCP_TERRAFORM_NOTIFICATION_SECRET_NAME": "hcp-name",
+		"TZ":                                     ":Asia/Tokyo", "NTFY_LANGUAGE": "zh-Hans",
 	}
 	r, err := newRelay(func(name string) string { return settings[name] }, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -213,6 +215,10 @@ func TestSettings(t *testing.T) {
 	got := []string{r.NtfyHost, r.TopicSecret, r.TokenSecret, r.HCPKeySecret}
 	if want := []string{"ntfy.example.com", "topic-name", "token-name", "hcp-name"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+	text := r.Formatter.FromOCI(event.ParseOCI([]byte(`{"title":"CPU","body":"high","timestamp":"2026-10-29T04:00:00Z"}`)), nil).Text
+	if want := "时间：2026-10-29 13:00:00 JST"; !strings.Contains(text, want) {
+		t.Errorf("got %q, want %q in it", text, want)
 	}
 }
 
