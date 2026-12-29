@@ -73,8 +73,8 @@ func TestLongTextKeepsTheOtherLines(t *testing.T) {
 			payload := `{"title":"long","type":"` + test.state + `","body":"` + test.body + `","alarmMetaData":[{"alarmUrl":"https://cloud.oracle.com/alarm"}]}`
 			got := formatter.FromOCI(event.ParseOCI([]byte(payload)), nil).Text
 			// A character has at most three bytes here, so at most two bytes are left.
-			if !utf8.ValidString(got) || len(got) > 4096 || len(got) < 4094 {
-				t.Errorf("got %d bytes, valid UTF-8: %t; want 4094 to 4096", len(got), utf8.ValidString(got))
+			if !utf8.ValidString(got) || len(got) > 4095 || len(got) < 4093 {
+				t.Errorf("got %d bytes, valid UTF-8: %t; want 4093 to 4095", len(got), utf8.ValidString(got))
 			}
 			if !strings.HasPrefix(got, "a中") || !strings.HasSuffix(got, test.end) {
 				t.Errorf("the message ends in %q, want %q", got[max(0, len(got)-120):], test.end)
@@ -86,7 +86,7 @@ func TestLongTextKeepsTheOtherLines(t *testing.T) {
 func TestInvalidCharactersCountAsWhatNtfyReceives(t *testing.T) {
 	formatter, _ := event.NewFormatter("en", time.UTC)
 	got := formatter.FromOCI(event.ParseOCI([]byte(strings.Repeat("a\xff", 4096))), nil).Text
-	if !utf8.ValidString(got) || len(got) > 4096 {
+	if !utf8.ValidString(got) || len(got) >= 4096 {
 		t.Errorf("got %d bytes, valid UTF-8: %t", len(got), utf8.ValidString(got))
 	}
 }

@@ -122,13 +122,20 @@ func TestPublishKeepsTheJSONWithinNtfysLimit(t *testing.T) {
 			}
 			got := s.calls[0]
 			sent := got.body["message"].(string)
-			if got.size > 8192 || got.size < 8192-12 && sent != text {
-				t.Errorf("sent %d bytes, want at most 8192 and no more cut than needed", got.size)
+			if got.size >= 8192 || got.size < 8192-13 && sent != text {
+				t.Errorf("sent %d bytes, want less than 8192 and no more cut than needed", got.size)
 			}
 			if sent == "" || !strings.HasPrefix(text, sent) {
 				t.Errorf("the text is not the start of the original: %q", sent)
 			}
 		})
+	}
+}
+
+func TestTheDefaultTransportChecksItsConnections(t *testing.T) {
+	transport, ok := (&Client{}).transport().(*http.Transport)
+	if !ok || transport.HTTP2 == nil || transport.HTTP2.SendPingTimeout == 0 || transport.HTTP2.PingTimeout == 0 {
+		t.Errorf("a client without a transport uses %#v, want one that checks silent connections", transport)
 	}
 }
 
