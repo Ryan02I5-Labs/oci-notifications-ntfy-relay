@@ -136,19 +136,26 @@ func TestPublishGivesUpBeforeTheDeadline(t *testing.T) {
 }
 
 func TestPublishWaitsAsLongAsNtfyAsks(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Minute)
-		defer cancel()
-		s := statuses(429, 200)
-		s.replies[0].Header = http.Header{"Retry-After": {"300"}}
-		start := time.Now()
-		if err := s.client().Publish(ctx, message, ""); err != nil {
-			t.Fatal(err)
-		}
-		if waited := time.Since(start); waited != 5*time.Minute {
-			t.Errorf("waited %v", waited)
-		}
-	})
+	for name, header := range map[string]func() string{
+		"seconds": func() string { return "300" },
+		"date":    func() string { return time.Now().Add(5 * time.Minute).UTC().Format(http.TimeFormat) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 50*time.Minute)
+				defer cancel()
+				s := statuses(429, 200)
+				s.replies[0].Header = http.Header{"Retry-After": {header()}}
+				start := time.Now()
+				if err := s.client().Publish(ctx, message, ""); err != nil {
+					t.Fatal(err)
+				}
+				if waited := time.Since(start); waited != 5*time.Minute {
+					t.Errorf("waited %v", waited)
+				}
+			})
+		})
+	}
 }
 
 func TestPublishDoesNotRetryWhatCannotSucceed(t *testing.T) {

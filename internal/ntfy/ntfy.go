@@ -151,10 +151,21 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 	}
 	if response.StatusCode/100 != 2 {
 		_ = response.Body.Close()
-		seconds, _ := strconv.Atoi(response.Header.Get("Retry-After"))
-		return nil, &StatusError{Code: response.StatusCode, retryAfter: time.Duration(seconds) * time.Second}
+		return nil, &StatusError{Code: response.StatusCode, retryAfter: retryAfter(response.Header.Get("Retry-After"))}
 	}
 	return response, nil
+}
+
+// retryAfter reads a number of seconds or a date
+// (https://www.rfc-editor.org/rfc/rfc9110#field.retry-after). It is zero for anything else.
+func retryAfter(value string) time.Duration {
+	if seconds, err := strconv.Atoi(value); err == nil {
+		return time.Duration(seconds) * time.Second
+	}
+	if date, err := http.ParseTime(value); err == nil {
+		return time.Until(date)
+	}
+	return 0
 }
 
 // temporary reports whether the same request can succeed later. A refused token, topic or
