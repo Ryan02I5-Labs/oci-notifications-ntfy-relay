@@ -1,0 +1,28 @@
+{
+  "why": "A signed HCP Terraform notification is published without a duplicate check: its payload has no delivery ID.",
+  "gateway": {
+    "headers": {
+      "x-tfe-notification-signature": "6ac15579f015598b10e33732f4df955f64eaab24603bbe3917db6648a89a6f8c6b3cfdf43f4fe99831c8ea450d336019b22630e4304add60ed88536cd094f4f0"
+    }
+  },
+  "body": "{\"payload_version\":1,\"run_url\":\"https://app.terraform.io/app/example-org/example-workspace/runs/run-example\",\"run_id\":\"run-example\",\"run_message\":\"Queued manually\",\"workspace_name\":\"example-workspace\",\"organization_name\":\"example-org\",\"notifications\":[{\"message\":\"Run Applied\",\"trigger\":\"run:completed\",\"run_status\":\"applied\"}]}",
+  "ntfy": [
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "COMPLETED · Run Applied · example-workspace",
+        "message": "Queued manually\nsource: HCP Terraform · status: applied · trigger: run:completed\norganization: example-org\nrun_id: run-example\nrun_url: https://app.terraform.io/app/example-org/example-workspace/runs/run-example",
+        "tags": [
+          "white_check_mark"
+        ],
+        "priority": 2,
+        "click": "https://app.terraform.io/app/example-org/example-workspace/runs/run-example"
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}

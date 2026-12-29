@@ -1,0 +1,52 @@
+{
+  "why": "NTFY_LANGUAGE changes the wording and TZ the displayed time. The alarm's own title and body, the priority, the tag and the sequence ID stay the same.",
+  "env": {
+    "NTFY_LANGUAGE": "zh-Hans",
+    "TZ": "Asia/Tokyo"
+  },
+  "payload": {
+    "dedupeKey": "example-key",
+    "title": "example | web | CPU high",
+    "body": "CPU above 90% for 5 minutes.",
+    "type": "OK_TO_FIRING",
+    "severity": "CRITICAL",
+    "timestampEpochMillis": 1793354400000,
+    "timestamp": "2026-10-30T10:00:00Z",
+    "alarmMetaData": [
+      {
+        "alarmUrl": "https://cloud.oracle.com/monitoring/alarms/example"
+      }
+    ]
+  },
+  "ntfy": [
+    {
+      "call": "GET /example-topic/json",
+      "query": {
+        "poll": "1",
+        "since": "3h"
+      },
+      "reply": {
+        "status": 200,
+        "messages": []
+      }
+    },
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "紧急 · example | web | CPU high",
+        "message": "CPU above 90% for 5 minutes.\n来源：OCI Alarm · 状态：触发中 · 时间：2026-10-30 19:00:00 JST\n查看告警：https://cloud.oracle.com/monitoring/alarms/example",
+        "tags": [
+          "rotating_light"
+        ],
+        "priority": 5,
+        "click": "https://cloud.oracle.com/monitoring/alarms/example",
+        "sequence_id": "oci-da7749c5486d6c1ca0bfa11bd79ad9bcf9db756e"
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}
