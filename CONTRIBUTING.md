@@ -19,7 +19,7 @@ Issues and pull requests are the public record of discussion and decisions.
 1. Fork the repository and create a branch from `main`.
 2. Make one focused change per pull request.
 3. Add or update tests (see [Testing policy](#testing-policy)) and update
-   `README.md` when behavior, configuration or the message layout changes.
+   `README.md` or `docs/` when behavior, configuration or the message layout changes.
 4. Open a pull request against `main` that says why the change is needed and
    what it changes.
 
