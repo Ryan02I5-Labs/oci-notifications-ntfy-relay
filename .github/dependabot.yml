@@ -25,10 +25,11 @@ updates:
       github-actions:
         patterns:
           - "*"
-        # These run next to the merge queue App's private key, so each gets its own pull
-        # request, which dependabot-merge-queue.yml leaves to a maintainer.
+        # These run next to the merge queue App's private key or the Claude token, so each gets
+        # its own pull request, which dependabot-merge-queue.yml leaves to a maintainer.
         exclude-patterns:
           - actions/create-github-app-token
+          - anthropics/claude-code-action
           - dependabot/fetch-metadata
         update-types:
           - minor
