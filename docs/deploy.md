@@ -43,8 +43,13 @@ BuildKit provenance and an SBOM.
 
 ### Build it yourself
 
-`docker buildx build --platform linux/amd64,linux/arm64 .` builds the same Dockerfile.
-`fn build` uses it too.
+This builds the same Dockerfile and pushes the image to OCIR; `fn build` uses the
+Dockerfile too:
+
+```bash
+docker buildx build --platform linux/amd64,linux/arm64 \
+  --tag <region-key>.ocir.io/<namespace>/<repository>:<tag> --push .
+```
 
 ### CPU architectures
 
