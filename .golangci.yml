@@ -1,0 +1,14 @@
+# The default linters plus the ones below (https://golangci-lint.run/docs/linters/).
+version: "2"
+linters:
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - revive
+    - unconvert
+    - unparam
+formatters:
+  enable:
+    - gofmt

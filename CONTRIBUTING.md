@@ -50,6 +50,8 @@ environment.
 - Follow the existing style in `func.py`: small functions, type hints, and a
   link to the upstream documentation for any payload field or API behavior the
   code relies on.
+- Go code uses the standard library first and passes
+  [golangci-lint](https://golangci-lint.run/) with the repository's settings.
 - Never log or return secret values (ntfy topic, tokens, access credentials);
   log only redacted text or booleans.
 - GitHub Actions are pinned to full commit SHAs, and container base images to
@@ -60,10 +62,12 @@ environment.
 Every new feature and every bug fix must add or update tests that exercise the
 new behavior. What a request leads to (the calls to ntfy and the result) goes in
 a [contract case](testdata/contract/README.md); internals go in `test_func.py`.
-Run both before opening a pull request:
+Run both before opening a pull request, and the Go tests when you change
+`internal/` or a contract case:
 
 ```bash
 docker build --target test .
+go test ./...
 ```
 
 ## Releases

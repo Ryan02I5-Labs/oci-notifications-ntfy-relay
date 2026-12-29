@@ -1,0 +1,76 @@
+package event
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"strings"
+)
+
+// OCI is a message that OCI Notifications delivered.
+type OCI struct {
+	payload object
+	raw     string
+}
+
+// ParseOCI reads a delivered message. OCI Notifications can deliver any text, so a body
+// that is not a JSON object is kept and shown as it came.
+func ParseOCI(body []byte) OCI {
+	raw := strings.TrimSpace(string(body))
+	payload, err := parseObject([]byte(raw))
+	if err != nil {
+		payload = nil
+	}
+	return OCI{payload: payload, raw: raw}
+}
+
+// SequenceID identifies the message across deliveries, or is "" when it has no identity.
+//
+// OCI Notifications delivers at least once. Oracle asks the consumer to de-duplicate on
+// dedupeKey and timestampEpochMillis for alarms and on eventID for events
+// (https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationbestpractices.htm).
+// ntfy accepts [-_A-Za-z0-9]{1,64}, so the identity is hashed.
+func (n OCI) SequenceID() string {
+	identity := ""
+	if id := n.payload.str("eventID"); id != "" {
+		identity = "event|" + id
+	} else {
+		// Oracle's message examples spell it dedupeKey, its parameter reference dedupekey.
+		key := n.payload.str("dedupeKey")
+		if key == "" {
+			key = n.payload.str("dedupekey")
+		}
+		millis := n.payload.str("timestampEpochMillis")
+		if number, ok := n.payload["timestampEpochMillis"].(json.Number); ok && !strings.ContainsAny(number.String(), ".eE") {
+			millis = number.String()
+		}
+		if key == "" || millis == "" {
+			return ""
+		}
+		identity = "alarm|" + key + "|" + millis + "|" + n.payload.str("type")
+	}
+	sum := sha256.Sum256([]byte(identity))
+	return "oci-" + hex.EncodeToString(sum[:])[:40]
+}
+
+// ManagedInstanceID returns the instance that an OS Management Hub event is about. It is
+// "" for every other message.
+func (n OCI) ManagedInstanceID() string {
+	if !n.isOSMH() {
+		return ""
+	}
+	return n.payload.object("data").str("resourceId")
+}
+
+// FromOCI formats a message from OCI Notifications. The instance adds details to an OS
+// Management Hub event; it is nil when it is not known.
+func (f Formatter) FromOCI(n OCI, instance *ManagedInstance) Message {
+	switch {
+	case n.isOSMH():
+		return f.osmh(n.payload, instance)
+	case n.isCloudGuard():
+		return f.cloudGuard(n.payload)
+	default:
+		return f.alarm(n.payload, n.raw)
+	}
+}

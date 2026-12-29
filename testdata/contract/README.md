@@ -1,7 +1,8 @@
 # Contract cases
 
 Each JSON file describes one request to the relay, the calls it must make to
-ntfy and the result. `test_contract.py` runs them against `func.py`.
+ntfy and the result. `test_contract.py` runs them against `func.py`, and the
+tests in `internal/event` compare the published message.
 
 | Field | Meaning |
 |---|---|
