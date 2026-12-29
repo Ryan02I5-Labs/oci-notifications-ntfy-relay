@@ -1,0 +1,92 @@
+package ociapi
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/oracle/oci-go-sdk/v65/common"
+)
+
+// replies answers one status per request, and the last one again after that. A status of 0
+// is a refused connection.
+type replies struct {
+	codes []int
+	calls int
+}
+
+func (r *replies) RoundTrip(request *http.Request) (*http.Response, error) {
+	code := r.codes[min(r.calls, len(r.codes)-1)]
+	r.calls++
+	if code == 0 {
+		return nil, errors.New("connection refused")
+	}
+	body := `{"code":"TooManyRequests","message":"example"}`
+	if code == http.StatusOK {
+		body = `{"secretId":"id","versionNumber":1,"secretBundleContent":{"contentType":"BASE64","content":"dG9waWM="}}`
+	}
+	return &http.Response{
+		StatusCode: code, Request: request, Body: io.NopCloser(strings.NewReader(body)),
+		Header: http.Header{"Content-Type": {"application/json"}},
+	}, nil
+}
+
+func TestSecretRetries(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	identity := common.NewRawConfigurationProvider("tenancy", "user", "ap-osaka-1", "fingerprint", string(block), nil)
+
+	for name, test := range map[string]struct {
+		codes    []int
+		attempts int // 0 means until the deadline.
+		ok       bool
+	}{
+		"back after an outage": {codes: []int{0, 503, 429, 500, 0, 503, 503, 503, 503, 503, 200}, attempts: 11, ok: true},
+		"not allowed":          {codes: []int{404, 200}, attempts: 1},
+		"no end of the outage": {codes: []int{503}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 50*time.Minute)
+				defer cancel()
+				var logs bytes.Buffer
+				network := &replies{codes: test.codes}
+				client, err := New(identity, "vault", network, slog.New(slog.NewTextHandler(&logs, nil)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				value, err := client.Secret(ctx, "name")
+				if ok := err == nil && value == "topic"; ok != test.ok {
+					t.Errorf("got %q, %v", value, err)
+				}
+				if ctx.Err() != nil {
+					t.Error("the deadline passed")
+				}
+				if test.attempts == 0 && network.calls < 90 || test.attempts > 0 && network.calls != test.attempts {
+					t.Errorf("got %d attempts", network.calls)
+				}
+				retries := network.calls - 1
+				if test.attempts == 0 {
+					retries++ // The last attempt is logged too; its error is not returned.
+				}
+				if got := strings.Count(logs.String(), "level=WARN"); got != retries {
+					t.Errorf("got %d warnings for %d attempts", got, network.calls)
+				}
+			})
+		})
+	}
+}
