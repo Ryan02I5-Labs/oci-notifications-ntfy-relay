@@ -21,7 +21,7 @@ import (
 
 const (
 	// maxTitle is the longest title in bytes that ntfy accepts (messageTitleSizeLimit,
-	// https://github.com/binwiederhier/ntfy/blob/v2.40.0/server/server.go).
+	// https://github.com/binwiederhier/ntfy/blob/v2.40.0/server/config.go).
 	maxTitle = 1024
 	// searchWindow covers the two hours for which OCI Notifications retries by default
 	// (https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm).
