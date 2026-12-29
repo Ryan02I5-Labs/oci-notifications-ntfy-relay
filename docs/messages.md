@@ -72,9 +72,10 @@ message, the relay logs `ntfy-relay handler error` (see
   when the endpoint does not acknowledge a delivery, for example because OCI Functions is
   busy. It
   ["has no information about a function after it's invoked"](https://docs.oracle.com/en-us/iaas/Content/Notification/Tasks/troubleshootingnotifications.htm).
-- Oracle does not say what happens after a function returns an error. In a test in December
-  2026, a function that failed with a 502 was not invoked again within 16 minutes. A function
-  that times out was not tested.
+- Oracle does not say what happens after a function returns an error. In tests in December
+  2026, OCI Functions counted the relay's own errors as successful invocations, and a function
+  that failed with a 502 was not invoked again within 16 minutes. Longer periods and timeouts
+  were not tested.
 
 For alarms that must not be missed, also add an
 [email subscription](https://docs.oracle.com/en-us/iaas/Content/Notification/Tasks/create-subscription-email.htm)
