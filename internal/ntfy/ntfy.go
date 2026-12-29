@@ -33,8 +33,10 @@ const (
 
 	searchTimeout  = 5 * time.Second
 	publishTimeout = 15 * time.Second
-	firstWait      = 2 * time.Second
-	longestWait    = time.Minute
+	// lastAttempt is the least time that is worth another attempt.
+	lastAttempt = 5 * time.Second
+	firstWait   = 2 * time.Second
+	longestWait = time.Minute
 )
 
 // Client publishes to one topic. Its errors never contain the topic or the token.
@@ -55,12 +57,19 @@ var errRequest = errors.New("invalid ntfy host")
 
 // StatusError is an answer from ntfy other than success.
 type StatusError struct {
-	Code       int
+	Code int
+	// Reason is ntfy's own error code, such as 42908 for a used up daily quota, or 0
+	// (https://github.com/binwiederhier/ntfy/blob/v2.40.0/server/errors.go).
+	Reason     int
 	retryAfter time.Duration
 }
 
 func (e *StatusError) Error() string {
-	return fmt.Sprintf("ntfy answered %d %s", e.Code, http.StatusText(e.Code))
+	text := fmt.Sprintf("ntfy answered %d %s", e.Code, http.StatusText(e.Code))
+	if e.Reason != 0 {
+		text += fmt.Sprintf(" (code %d)", e.Reason)
+	}
+	return text
 }
 
 // Published reports whether the topic's cache holds a message with this sequence ID
@@ -124,7 +133,7 @@ func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID 
 		if status := new(StatusError); errors.As(err, &status) {
 			pause = max(pause, status.retryAfter)
 		}
-		if time.Until(deadline) < pause+publishTimeout {
+		if time.Until(deadline) < pause+lastAttempt {
 			return fmt.Errorf("gave up retrying: %w", err)
 		}
 		cmp.Or(c.Log, slog.Default()).WarnContext(ctx, "ntfy did not accept the message; trying again", "error", err, "wait", pause.String())
@@ -164,8 +173,13 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 		return nil, withoutURL(err)
 	}
 	if response.StatusCode/100 != 2 {
-		_ = response.Body.Close()
-		return nil, &StatusError{Code: response.StatusCode, retryAfter: retryAfter(response.Header.Get("Retry-After"))}
+		defer func() { _ = response.Body.Close() }()
+		// Only the number is kept, because the texts could contain the topic.
+		var problem struct {
+			Code int `json:"code"`
+		}
+		_ = json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&problem)
+		return nil, &StatusError{Code: response.StatusCode, Reason: problem.Code, retryAfter: retryAfter(response.Header.Get("Retry-After"))}
 	}
 	return response, nil
 }
