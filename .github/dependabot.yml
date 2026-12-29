@@ -53,6 +53,9 @@ updates:
     directories:
       - /
       - /tools
+    # "all" adds the indirect modules, which the function's image contains too.
+    allow:
+      - dependency-type: all
     schedule:
       interval: daily
       time: "09:00"
