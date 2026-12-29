@@ -1,0 +1,127 @@
+package event
+
+import (
+	"cmp"
+	"regexp"
+	"strings"
+)
+
+// OCI Monitoring leaves a dynamic variable such as {{metricValues}} as literal text when it
+// has no value. The triple-brace form turns off HTML escaping
+// (https://docs.oracle.com/en-us/iaas/Content/Monitoring/Tasks/update-alarm-dynamic-variables.htm).
+var (
+	unresolvedVariable = regexp.MustCompile(`\{\{\{[^{}\n]*\}\}\}|\{\{[^{}\n]*\}\}`)
+	repeatedSpace      = regexp.MustCompile(`\s{2,}`)
+)
+
+const resetExplanation = "The metric stopped reporting, so the alarm ended without a confirmed recovery." +
+	" Check that the resource is healthy. Its text from when it fired:"
+
+// alarm formats an OCI Monitoring alarm
+// (https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-format.htm), and any
+// message that no other formatter knows.
+func (f Formatter) alarm(payload object, raw string) Message {
+	metadata := payload.first("alarmMetaData")
+	severity := strings.ToUpper(payload.str("severity"))
+	kind := strings.ToUpper(payload.str("type"))
+	click := metadata.str("alarmUrl")
+	// Each candidate is cleaned before the choice, so a body made only of unresolved
+	// variables gives way to the summary.
+	summary := cmp.Or(dropUnresolved(payload.str("body")), dropUnresolved(metadata.str("alarmSummary")))
+
+	recovered := kind == "OK" || kind == "FIRING_TO_OK"
+	// RESET ends an alarm because its metric stopped reporting. The resource needs a check,
+	// so it ranks below a firing alarm but is not silent like a recovery.
+	reset := kind == "RESET"
+
+	tag := tagWarning
+	switch {
+	case recovered:
+		tag = tagDone
+	case reset, severity == "INFO":
+		tag = tagInfo
+	case severity == "CRITICAL", severity == "ERROR":
+		tag = tagCritical
+	}
+	word, rank := f.state(tag), priority(tag)
+	if reset {
+		word, rank = f.t("RESET"), priorityDefault
+	}
+
+	// The title carries the state of an ended alarm and the severity of a firing one; the
+	// metadata line adds only the other.
+	shownSeverity, shownState := f.t(severity), ""
+	if shownSeverity == word {
+		shownSeverity = ""
+	}
+	if !recovered && !reset {
+		shownState = f.alarmType(kind)
+	}
+	meta := f.meta("OCI Alarm",
+		field{"severity", shownSeverity},
+		field{"state", shownState},
+		field{"region", payload.str("region")},
+		field{"time", f.time(payload.str("timestamp"))},
+	)
+
+	var lines []string
+	switch {
+	case recovered:
+		// An alarm has one body for all its messages, so here it would still describe the
+		// problem as present. The title says what recovered.
+		lines = []string{meta}
+	case summary == "":
+		lines = []string{meta, firstRunes(raw, maxRaw)}
+	case reset:
+		lines = []string{f.t(resetExplanation), summary, meta}
+	default:
+		lines = []string{summary, meta}
+	}
+	lines = append(lines, f.details(field{"alarm_url", click})...)
+
+	name := cmp.Or(dropUnresolved(payload.str("title")), f.t("OCI notification"))
+	return Message{Title: title(word, name), Text: text(lines), Tag: tag, Priority: rank, Click: click}
+}
+
+func (f Formatter) alarmType(kind string) string {
+	switch kind {
+	case "OK_TO_FIRING", "REPEAT":
+		return f.t(kind)
+	default:
+		return kind
+	}
+}
+
+// dropUnresolved removes dynamic variables that have no value, with the " | " separators
+// around them.
+func dropUnresolved(value string) string {
+	lines := strings.Split(strings.ReplaceAll(value, "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		if !unresolvedVariable.MatchString(line) {
+			continue
+		}
+		var kept []string
+		for _, part := range splitSeparator(unresolvedVariable.ReplaceAllString(line, "")) {
+			part = strings.TrimSpace(repeatedSpace.ReplaceAllString(part, " "))
+			if strings.Trim(part, " .,;:。，；：") != "" {
+				kept = append(kept, part)
+			}
+		}
+		lines[i] = strings.Join(kept, " | ")
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+// splitSeparator splits on a single "|". "||" is an operator in alarm queries, not a separator.
+func splitSeparator(line string) []string {
+	var parts []string
+	start := 0
+	for i := range len(line) {
+		if line[i] != '|' || i > 0 && line[i-1] == '|' || i+1 < len(line) && line[i+1] == '|' {
+			continue
+		}
+		parts = append(parts, line[start:i])
+		start = i + 1
+	}
+	return append(parts, line[start:])
+}
