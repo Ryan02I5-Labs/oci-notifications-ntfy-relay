@@ -144,10 +144,14 @@ func TestInvocations(t *testing.T) {
 			fake := &recorder{err: test.err}
 			var logs bytes.Buffer
 			served := start(t, handler(func() (publisher, error) { return fake, nil }, newLogger(&logs, "")))
+			begin := time.Now()
 			body, status, err := served.invoke(t, test.headers)
 			if test.body == "" {
 				if err == nil {
 					t.Errorf("a failed invocation got the response %q", body)
+				}
+				if took := time.Since(begin); took < flushTime {
+					t.Errorf("the invocation failed after %v, too soon for its log entry", took)
 				}
 			} else if err != nil {
 				t.Fatal(err)

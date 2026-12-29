@@ -40,6 +40,10 @@ func main() {
 const (
 	// logTime is left at the end of an invocation to log why it failed.
 	logTime = 2 * time.Second
+	// flushTime passes between that log entry and the failure. Fn stops reading the container's log
+	// as soon as the connection closes, so an entry written just before can be lost
+	// (hotSlot.dispatch in https://github.com/fnproject/fn/blob/master/api/agent/agent.go).
+	flushTime = logTime / 2
 	// defaultTime is the default timeout of a function. It applies if the platform gives no deadline
 	// (https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionscustomizing.htm).
 	defaultTime = 30 * time.Second
@@ -65,6 +69,7 @@ func handler(setup func() (publisher, error), log *slog.Logger) fdk.HandlerFunc 
 		default:
 			// The FDK always reports success (https://github.com/fnproject/fdk-go/issues/43).
 			// Closing the connection without a response makes the invocation fail.
+			time.Sleep(flushTime)
 			panic(http.ErrAbortHandler)
 		}
 	}
