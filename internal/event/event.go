@@ -6,6 +6,7 @@ package event
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -46,7 +47,8 @@ const (
 	// rejects it, so it is cut. It is one less because ntfy before 2.39 treats a message of
 	// exactly that size as too long
 	// (Peek in https://github.com/binwiederhier/ntfy/blob/v2.38.4/util/peek.go).
-	maxText = 4096 - 1
+	maxText  = 4096 - 1
+	ellipsis = "…"
 	// maxRaw is how many characters of an unrecognized payload a message shows.
 	maxRaw = 4000
 )
@@ -150,15 +152,40 @@ func (f Formatter) message(rank level, word, what string, lines []string) Messag
 	}
 }
 
+// text joins the lines. When they are too long, it shortens the longest line, which is the
+// notification's own text, so that the time, the source and the link stay.
 func text(lines []string) string {
-	// JSON would replace each invalid byte with three bytes after the text was cut.
-	joined := strings.ToValidUTF8(strings.TrimSpace(strings.Join(lines, "\n")), "\uFFFD")
-	if len(joined) <= maxText {
-		return joined
+	lines = slices.Clone(lines)
+	for i, line := range lines {
+		// JSON would replace each invalid byte with three bytes after the text was cut.
+		lines[i] = strings.ToValidUTF8(line, "\uFFFD")
 	}
-	end := maxText
-	for !utf8.RuneStart(joined[end]) {
-		end--
+	joined := strings.TrimSpace(strings.Join(lines, "\n"))
+	for range lines {
+		excess := len(joined) - maxText
+		if excess <= 0 {
+			return joined
+		}
+		longest := 0
+		for i, line := range lines {
+			if len(line) > len(lines[longest]) {
+				longest = i
+			}
+		}
+		line := lines[longest]
+		lines[longest] = cut(line, max(0, len(line)-excess-len(ellipsis))) + ellipsis
+		joined = strings.TrimSpace(strings.Join(lines, "\n"))
 	}
-	return joined[:end]
+	return cut(joined, maxText)
+}
+
+// cut returns the start of valid UTF-8 text, at most limit bytes, without splitting a character.
+func cut(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	for limit > 0 && !utf8.RuneStart(text[limit]) {
+		limit--
+	}
+	return text[:limit]
 }
