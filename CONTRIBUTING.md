@@ -21,15 +21,17 @@ Issues and pull requests are the public record of discussion and decisions.
 3. Add or update tests (see [Testing policy](#testing-policy)) and update
    `README.md` or `docs/` when behavior, configuration or the message layout changes.
 4. Open a pull request against `main` that says why the change is needed and
-   what it changes.
+   what it changes. Its title becomes the commit message on `main`, so write it as a
+   [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/), such as
+   `fix: keep the alarm link on updates`.
 
 For a pull request from outside, a maintainer first approves the CI run and
 requests the automated review, so both can take a while to start.
 
 A pull request is merged when:
 
-- CI passes: the unit tests inside the image on `linux/amd64` and
-  `linux/arm64`, and CodeQL analysis;
+- CI passes: the image build with its unit tests on `linux/amd64` and
+  `linux/arm64`, the Go checks, and CodeQL analysis;
 - automated code review has no unresolved findings;
 - review conversations are resolved.
 
