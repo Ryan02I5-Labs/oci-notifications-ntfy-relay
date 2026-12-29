@@ -1,0 +1,49 @@
+{
+  "why": "A body made only of unresolved variables says nothing, so the alarm summary takes its place.",
+  "payload": {
+    "dedupeKey": "example-key",
+    "title": "example | web | CPU high",
+    "body": "{{metricValues}}",
+    "type": "RESET",
+    "severity": "CRITICAL",
+    "timestampEpochMillis": 1793354400000,
+    "timestamp": "2026-10-30T10:00:00Z",
+    "alarmMetaData": [
+      {
+        "alarmUrl": "https://cloud.oracle.com/monitoring/alarms/example",
+        "alarmSummary": "CPU high on one host | {{{metricValues}}}"
+      }
+    ]
+  },
+  "ntfy": [
+    {
+      "call": "GET /example-topic/json",
+      "query": {
+        "poll": "1",
+        "since": "3h"
+      },
+      "reply": {
+        "status": 200,
+        "messages": []
+      }
+    },
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "RESET · example | web | CPU high",
+        "message": "The metric stopped reporting, so the alarm ended without a confirmed recovery. Check that the resource is healthy. Its text from when it fired:\nCPU high on one host\nsource: OCI Alarm · severity: CRITICAL · time: 2026-10-30 10:00:00 UTC\nalarm_url: https://cloud.oracle.com/monitoring/alarms/example",
+        "tags": [
+          "information_source"
+        ],
+        "priority": 3,
+        "click": "https://cloud.oracle.com/monitoring/alarms/example",
+        "sequence_id": "oci-1672ebb973828c838190d71e08e721a48b62cb7d"
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}

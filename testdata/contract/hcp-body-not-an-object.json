@@ -1,0 +1,11 @@
+{
+  "why": "A signed request that is not a JSON object did not come from HCP Terraform's notification format and is not published.",
+  "gateway": {
+    "headers": {
+      "x-tfe-notification-signature": "caeb187d669ffbe16c14480b572eb264c6dfdc173b450122572ab2868cf0d65af87b12870dc68cb64a6087beeac4b546952db8240d7b06577b808dc9b9ab57db"
+    }
+  },
+  "body": "[1]",
+  "ntfy": [],
+  "result": "failed"
+}

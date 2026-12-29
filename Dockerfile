@@ -21,8 +21,9 @@ ENTRYPOINT ["/python/bin/fdk", "/function/func.py", "handler"]
 # interpreter the released image ships
 # (https://docs.docker.com/build/building/multi-stage/#stop-at-a-specific-build-stage).
 FROM runtime AS test
-COPY test_func.py /function/
-RUN python3.12 -m unittest test_func
+COPY test_func.py test_contract.py /function/
+COPY testdata /function/testdata
+RUN python3.12 -m unittest test_func test_contract
 
 # Last stage, so a build without --target produces the function image.
 FROM runtime
