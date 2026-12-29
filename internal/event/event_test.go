@@ -1,6 +1,7 @@
 package event_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +79,54 @@ func TestUnknownLanguageIsEnglish(t *testing.T) {
 	}
 	if got := formatter.FromOCI(event.ParseOCI(nil), nil).Title; got != "WARNING · OCI notification" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestLevels(t *testing.T) {
+	const alarm, cloudGuard, hcp = "alarm", "Cloud Guard", "HCP Terraform"
+	bodies := map[string]string{
+		alarm:      `{"title":"example","body":"text","severity":"%s","type":"%s"}`,
+		cloudGuard: `{"eventType":"com.oraclecloud.cloudguard.%[2]s","data":{"resourceName":"example","additionalDetails":{"riskLevel":"%[1]s"}}}`,
+		hcp:        `{"workspace_name":"example","notifications":[{"trigger":"%[2]s","run_status":"%[1]s"}]}`,
+	}
+	english, _ := event.NewFormatter("en", time.UTC)
+	chinese, _ := event.NewFormatter("zh-Hans", time.UTC)
+	for _, test := range []struct {
+		source, value, kind    string
+		word, translation, tag string
+		priority               int
+	}{
+		{alarm, "CRITICAL", "OK_TO_FIRING", "CRITICAL", "紧急", "rotating_light", 5},
+		{alarm, "ERROR", "OK_TO_FIRING", "CRITICAL", "紧急", "rotating_light", 5},
+		{alarm, "ERROR", "REPEAT", "CRITICAL", "紧急", "rotating_light", 5},
+		{alarm, "WARNING", "OK_TO_FIRING", "WARNING", "警告", "warning", 4},
+		{alarm, "INFO", "OK_TO_FIRING", "INFO", "提示", "information_source", 2},
+		{alarm, "CRITICAL", "FIRING_TO_OK", "RESOLVED", "已恢复", "white_check_mark", 2},
+		{alarm, "CRITICAL", "OK", "RESOLVED", "已恢复", "white_check_mark", 2},
+		{alarm, "CRITICAL", "RESET", "RESET", "已结束（无数据）", "information_source", 3},
+		{cloudGuard, "CRITICAL", "problemdetected", "CRITICAL", "紧急", "rotating_light", 5},
+		{cloudGuard, "HIGH", "problemdetected", "WARNING", "警告", "warning", 4},
+		{cloudGuard, "LOW", "problemdetected", "INFO", "提示", "information_source", 2},
+		{cloudGuard, "HIGH", "problemremediated", "RESOLVED", "已解决", "white_check_mark", 2},
+		{cloudGuard, "HIGH", "problemdismissed", "DISMISSED", "已忽略", "white_check_mark", 2},
+		{hcp, "applied", "run:completed", "COMPLETED", "已完成", "white_check_mark", 2},
+		{hcp, "planned_and_finished", "run:completed", "COMPLETED", "已完成", "white_check_mark", 2},
+		{hcp, "planned", "run:needs_attention", "NEEDS CONFIRMATION", "等待确认", "hourglass_flowing_sand", 2},
+		{hcp, "errored", "run:errored", "WARNING", "警告", "warning", 3},
+	} {
+		body := []byte(fmt.Sprintf(bodies[test.source], test.value, test.kind))
+		for word, formatter := range map[string]event.Formatter{test.word: english, test.translation: chinese} {
+			var got event.Message
+			if test.source == hcp {
+				got, _ = formatter.FromHCP(body)
+			} else {
+				got = formatter.FromOCI(event.ParseOCI(body), nil)
+			}
+			if !strings.HasPrefix(got.Title, word+" · ") || got.Tag != test.tag || got.Priority != test.priority {
+				t.Errorf("%s %s %s: got %q, %s, %d, want %s, %s, %d", test.source, test.value, test.kind,
+					got.Title, got.Tag, got.Priority, word, test.tag, test.priority)
+			}
+		}
 	}
 }
 
