@@ -19,9 +19,7 @@ env:
 
 concurrency:
   group: release
-  # Releases run one after another; by default a newer one would replace the one that waits
-  # (https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
-  queue: max
+  cancel-in-progress: false
 
 # Explicit bash runs `bash --noprofile --norc -eo pipefail {0}`; the implicit
 # default `bash -e {0}` has no pipefail.
@@ -130,9 +128,6 @@ jobs:
     permissions:
       packages: write
       attestations: write
-      # Creates the storage record that links the image to its attestation
-      # (https://github.com/actions/attest#usage).
-      artifact-metadata: write
       id-token: write
     steps:
       - name: Log in to GHCR
