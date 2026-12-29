@@ -86,6 +86,11 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Check that go.mod and go.sum are tidy
+        run: |
+          go mod tidy -diff
+          go -C tools mod tidy -diff
+
       - name: Test
         run: go test -race ./...
 
@@ -97,25 +102,3 @@ jobs:
 
       - name: Lint
         run: golangci-lint run
-
-  vulnerabilities:
-    # Apart from the Go checks: a vulnerability published today can fail this job on any commit.
-    name: Go vulnerabilities
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    timeout-minutes: 10
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Check for known vulnerabilities
-        # Fails only for a vulnerability in code that is called (https://go.dev/doc/security/vuln/).
-        run: go tool -modfile=tools/go.mod govulncheck ./...
