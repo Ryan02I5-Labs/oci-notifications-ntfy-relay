@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -31,6 +32,10 @@ const (
 	// It is one less because ntfy before 2.39 refuses a body of exactly that size
 	// (Peek in https://github.com/binwiederhier/ntfy/blob/v2.38.4/util/peek.go).
 	maxBody = 2*4096 - 1
+	// maxClick is the longest URL in JSON that is sent. It leaves room in maxBody for a title and a text.
+	maxClick = 2048
+	// maxAnswer is more than ntfy's answer to a message, which repeats the message.
+	maxAnswer = 64 * 1024
 	// searchWindow covers the two hours for which OCI Notifications retries by default
 	// (https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm).
 	// ntfy caches messages for 12 hours by default (https://docs.ntfy.sh/config/).
@@ -70,6 +75,9 @@ func healthChecked(base *http.Transport) *http.Transport {
 
 // errRequest means that no request can be made from the settings.
 var errRequest = errors.New("invalid ntfy host")
+
+// errAnswer means that something other than ntfy answered, for example a proxy with a page of its own.
+var errAnswer = errors.New("the answer does not confirm the message; is NTFY_HOST an ntfy server?")
 
 // StatusError is an answer from ntfy other than success.
 type StatusError struct {
@@ -137,7 +145,10 @@ func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID 
 		"tags":     []string{message.Tag},
 		"priority": message.Priority,
 	}
-	optional := map[string]string{"click": message.Click, "sequence_id": sequenceID}
+	optional := map[string]string{"sequence_id": sequenceID}
+	if link, err := json.Marshal(message.Click); err == nil && len(link) <= maxClick && strings.HasPrefix(message.Click, "https://") {
+		optional["click"] = message.Click
+	}
 	body, err := encode(fields, optional)
 	// Quotes, line breaks and control characters grow in JSON, to at most six times their
 	// size, so a text within ntfy's message size can still make the JSON too long.
@@ -177,7 +188,20 @@ func (c *Client) publishOnce(ctx context.Context, body []byte) error {
 	if err != nil {
 		return err
 	}
-	return response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
+	// ntfy answers with the message that it published (https://docs.ntfy.sh/subscribe/api/#json-message-format).
+	var published struct {
+		ID    string `json:"id"`
+		Event string `json:"event"`
+	}
+	err = json.NewDecoder(io.LimitReader(response.Body, maxAnswer)).Decode(&published)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil || published.Event != "message" || published.ID == "" {
+		return errAnswer
+	}
+	return nil
 }
 
 // do sends one request and returns the response only when its status is 2xx.

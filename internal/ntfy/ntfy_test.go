@@ -48,7 +48,7 @@ func (s *server) RoundTrip(request *http.Request) (*http.Response, error) {
 	}
 	reply.Request = request
 	if reply.Body == nil {
-		reply.Body = http.NoBody
+		reply.Body = io.NopCloser(strings.NewReader(`{"id":"example","event":"message"}`))
 	}
 	return &reply, nil
 }
@@ -129,6 +129,43 @@ func TestPublishKeepsTheJSONWithinNtfysLimit(t *testing.T) {
 				t.Errorf("the text is not the start of the original: %q", sent)
 			}
 		})
+	}
+}
+
+func TestPublishNeedsNtfysConfirmation(t *testing.T) {
+	for _, answer := range []string{"", "<html>Sign in</html>", "{}", `{"id":"example","event":"open"}`, `{"event":"message"}`} {
+		s := statuses(200)
+		s.replies[0].Body = io.NopCloser(strings.NewReader(answer))
+		if err := s.client().Publish(t.Context(), message, "oci-1"); !errors.Is(err, errAnswer) {
+			t.Errorf("%q: got %v", answer, err)
+		}
+	}
+}
+
+func TestPublishRetriesWithoutAConfirmation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Minute)
+		defer cancel()
+		s := statuses(200, 200)
+		s.replies[0].Body = http.NoBody
+		if err := s.client().Publish(ctx, message, ""); err != nil {
+			t.Fatal(err)
+		}
+		if len(s.calls) != 2 || s.calls[0].body["sequence_id"] != s.calls[1].body["sequence_id"] {
+			t.Errorf("got %+v, want two attempts with one sequence ID", s.calls)
+		}
+	})
+}
+
+func TestPublishLeavesOutAnUnsuitableLink(t *testing.T) {
+	for _, click := range []string{"http://example.com/", "javascript:alert(1)", "https://example.com/" + strings.Repeat("a", 8192), "https://example.com/" + strings.Repeat("\x01", 1500)} {
+		s := statuses(200)
+		if err := s.client().Publish(t.Context(), event.Message{Title: "example", Text: "example", Click: click}, "oci-1"); err != nil {
+			t.Fatal(err)
+		}
+		if body := s.calls[0].body; body["click"] != nil || body["message"] != "example" {
+			t.Errorf("%.30s: sent %v", click, body)
+		}
 	}
 }
 

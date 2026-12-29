@@ -38,8 +38,24 @@ func (s *slowSearch) RoundTrip(request *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	s.published++
-	return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: request}, nil
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"example","event":"message"}`)), Request: request}, nil
 }
+
+func TestTheErrorNamesTheLostMessage(t *testing.T) {
+	formatter, _ := event.NewFormatter("", time.UTC)
+	refuse := roundTrip(func(request *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusForbidden, Body: http.NoBody, Request: request}, nil
+	})
+	r := &relay.Relay{OCI: slowOCI{}, Formatter: formatter, NtfyHost: "ntfy.example.com", Transport: refuse, Log: slog.New(slog.DiscardHandler)}
+	err := r.FromOCI(t.Context(), []byte(`{"dedupeKey":"example","title":"CPU high","type":"OK_TO_FIRING","timestampEpochMillis":1}`))
+	if err == nil || !strings.Contains(err.Error(), "oci-") || !strings.Contains(err.Error(), "403") {
+		t.Errorf("got %v, want the sequence ID and the status", err)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
 
 func TestOptionalStepsLeaveTimeToPublish(t *testing.T) {
 	const body = `{"eventType":"com.oraclecloud.osmh.refreshsoftwareonmanagedinstance","eventID":"1","data":{"resourceId":"example"}}`

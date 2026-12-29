@@ -2,6 +2,7 @@ package ntfy
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -57,9 +58,12 @@ func (n *network) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 
 func TestPublishLeavesADeadConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := &network{accept: make(chan net.Conn), closed: make(chan struct{})}
-		server := httptest.NewUnstartedServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 			if request.ProtoMajor != 2 {
 				t.Errorf("the client used %s; this test is about HTTP/2", request.Proto)
+			}
+			if request.Method == http.MethodPost {
+				_, _ = io.WriteString(w, `{"id":"example","event":"message"}`)
 			}
 		}))
 		_ = server.Listener.Close()

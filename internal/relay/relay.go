@@ -2,6 +2,7 @@
 package relay
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha512"
@@ -87,6 +88,11 @@ func (r *Relay) FromHCP(ctx context.Context, body []byte, signatures []string) e
 	if len(signatures) != 1 {
 		return ErrUnauthorized
 	}
+	// This needs no secret, so a request without a real signature causes no call to Vault.
+	signature, err := hex.DecodeString(strings.TrimPrefix(strings.TrimSpace(signatures[0]), "sha512="))
+	if err != nil || len(signature) != sha512.Size {
+		return ErrUnauthorized
+	}
 	if r.HCPKeySecret == "" {
 		return errors.New("no secret with the HCP Terraform key is configured")
 	}
@@ -94,7 +100,7 @@ func (r *Relay) FromHCP(ctx context.Context, body []byte, signatures []string) e
 	if err != nil {
 		return err
 	}
-	if !signed(body, signatures[0], key) {
+	if !signed(body, signature, key) {
 		return ErrUnauthorized
 	}
 	message, err := r.Formatter.FromHCP(body)
@@ -122,19 +128,16 @@ func (r *Relay) ntfy(ctx context.Context) (*ntfy.Client, error) {
 
 func (r *Relay) publish(ctx context.Context, client *ntfy.Client, message event.Message, sequenceID string) error {
 	if err := client.Publish(ctx, message, sequenceID); err != nil {
-		return fmt.Errorf("publish to ntfy: %w", err)
+		// This names the lost message: the link of an HCP Terraform message has the run ID.
+		return fmt.Errorf("publish %s message %q to ntfy: %w", message.Source, cmp.Or(sequenceID, message.Click, message.Title), err)
 	}
-	r.Log.DebugContext(ctx, "published ntfy relay message",
+	r.Log.InfoContext(ctx, "published ntfy relay message",
 		"source", message.Source, "title", message.Title, "priority", message.Priority, "sequence_id", sequenceID)
 	return nil
 }
 
-func signed(body []byte, signature, key string) bool {
-	got, err := hex.DecodeString(strings.TrimPrefix(strings.TrimSpace(signature), "sha512="))
-	if err != nil {
-		return false
-	}
+func signed(body, signature []byte, key string) bool {
 	mac := hmac.New(sha512.New, []byte(key))
 	mac.Write(body)
-	return hmac.Equal(got, mac.Sum(nil))
+	return hmac.Equal(signature, mac.Sum(nil))
 }
