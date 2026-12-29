@@ -1,0 +1,49 @@
+name: Fuzz
+
+# Runs the Go fuzz tests (https://go.dev/doc/security/fuzz/) for longer than ci.yml, which runs
+# only their seeds. It is not a required check: a new input can fail it on any commit.
+
+on:
+  pull_request:
+    paths:
+      - internal/event/**
+      - .github/workflows/fuzz.yml
+  schedule:
+    - cron: "41 7 * * 1"
+      timezone: Asia/Tokyo
+
+permissions: {}
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  fuzz:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - FuzzFromOCI
+          - FuzzFromHCP
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Fuzz
+        env:
+          TARGET: ${{ matrix.target }}
+        # A failure prints the input and how to run it again.
+        run: go test ./internal/event -run '^$' -fuzz "^${TARGET}\$" -fuzztime 3m -fuzzminimizetime 10x
