@@ -29,7 +29,7 @@ gh attestation verify "oci://${IMAGE}@${DIGEST}" \
   --source-ref "refs/tags/${TAG}" \
   --deny-self-hosted-runners
 
-docker login <region-key>.ocir.io
+docker login -u '<namespace>/<username>' <region-key>.ocir.io
 docker buildx imagetools create \
   --tag "<region-key>.ocir.io/<namespace>/<repository>:${TAG}" \
   "${IMAGE}@${DIGEST}"
@@ -120,8 +120,8 @@ matches the event types you want and publishes to the subscribed topic:
 ## Troubleshooting
 
 The relay's log lines are in the application's
-[function logs](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsexportingfunctionlogfiles.htm);
-turn them on first. A changed policy or dynamic group can take
+[function logs](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsexportingfunctionlogfiles.htm),
+which you enable for the application. A changed policy or dynamic group can take
 [15 minutes](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsaccessingociresources.htm)
 to have an effect.
 

@@ -89,12 +89,11 @@ the [Fn CLI](https://github.com/fnproject/cli) with a
    `ntfy-function-relay-token`).
 
 2. **Copy the release image** to OCIR, because OCI Functions runs images from there.
-   Log in as `<namespace>/<username>` with an
-   [auth token](https://docs.oracle.com/en-us/iaas/Content/Registry/Tasks/registrypushingimagesusingthedockercli.htm)
-   as the password:
+   The password is an
+   [auth token](https://docs.oracle.com/en-us/iaas/Content/Registry/Tasks/registrypushingimagesusingthedockercli.htm):
 
    ```bash
-   docker login <region-key>.ocir.io
+   docker login -u '<namespace>/<username>' <region-key>.ocir.io
    docker buildx imagetools create \
      --tag <region-key>.ocir.io/<namespace>/<repository>:v2.1.0 \
      ghcr.io/ryan02i5-labs/oci-notifications-ntfy-relay:2.1.0
