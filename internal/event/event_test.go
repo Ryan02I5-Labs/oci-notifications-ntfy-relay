@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/event"
 )
@@ -66,6 +67,14 @@ func TestLongTextIsCutBetweenCharacters(t *testing.T) {
 	got := formatter.FromOCI(event.ParseOCI([]byte(body)), nil).Text
 	if want := "a" + strings.Repeat("中", 1365); got != want {
 		t.Errorf("got %d bytes ending in %q, want %d", len(got), got[len(got)-4:], len(want))
+	}
+}
+
+func TestInvalidCharactersCountAsWhatNtfyReceives(t *testing.T) {
+	formatter, _ := event.NewFormatter("en", time.UTC)
+	got := formatter.FromOCI(event.ParseOCI([]byte(strings.Repeat("a\xff", 4096))), nil).Text
+	if !utf8.ValidString(got) || len(got) > 4096 {
+		t.Errorf("got %d bytes, valid UTF-8: %t", len(got), utf8.ValidString(got))
 	}
 }
 

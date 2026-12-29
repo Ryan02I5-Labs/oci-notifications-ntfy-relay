@@ -21,6 +21,7 @@ var message = event.Message{Title: "CRITICAL · 示例", Text: "a < b", Tag: "ro
 type call struct {
 	method, url, token string
 	body               map[string]any
+	size               int
 }
 
 // server answers one reply per request, and the last one again after that. A status of 0
@@ -35,7 +36,7 @@ func (s *server) RoundTrip(request *http.Request) (*http.Response, error) {
 	got := call{method: request.Method, url: request.URL.String(), token: request.Header.Get("Authorization")}
 	if content, err := io.ReadAll(request.Body); err != nil {
 		return nil, err
-	} else if len(content) > 0 {
+	} else if got.size = len(content); got.size > 0 {
 		if err := json.Unmarshal(content, &got.body); err != nil {
 			return nil, err
 		}
@@ -104,6 +105,36 @@ func TestPublishRequest(t *testing.T) {
 		if _, ok := got.body[field]; ok {
 			t.Errorf("an empty %s was sent", field)
 		}
+	}
+}
+
+func TestPublishKeepsTheJSONWithinNtfysLimit(t *testing.T) {
+	for name, text := range map[string]string{
+		"quotes":             strings.Repeat(`"`, 4096),
+		"control characters": strings.Repeat("\x01", 4096),
+		"characters":         strings.Repeat("中\x01", 1024),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := statuses(200)
+			long := event.Message{Title: strings.Repeat("中", 341), Text: text, Tag: "bell", Priority: 3, Click: "https://example.com/" + strings.Repeat("a", 500)}
+			if err := s.client().Publish(t.Context(), long, "oci-1"); err != nil {
+				t.Fatal(err)
+			}
+			got := s.calls[0]
+			sent := got.body["message"].(string)
+			if got.size > 8192 || got.size < 8192-12 && sent != text {
+				t.Errorf("sent %d bytes, want at most 8192 and no more cut than needed", got.size)
+			}
+			if sent == "" || !strings.HasPrefix(text, sent) {
+				t.Errorf("the text is not the start of the original: %q", sent)
+			}
+		})
+	}
+}
+
+func TestCutStopsAtTheStart(t *testing.T) {
+	if got := cut("\x80\x80", 1); got != "" {
+		t.Errorf("got %q", got)
 	}
 }
 

@@ -149,7 +149,8 @@ func (f Formatter) message(rank level, word, what string, lines []string) Messag
 }
 
 func text(lines []string) string {
-	joined := strings.TrimSpace(strings.Join(lines, "\n"))
+	// JSON would replace each invalid byte with three bytes after the text was cut.
+	joined := strings.ToValidUTF8(strings.TrimSpace(strings.Join(lines, "\n")), "\uFFFD")
 	if len(joined) <= maxText {
 		return joined
 	}
