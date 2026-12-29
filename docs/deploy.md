@@ -9,8 +9,8 @@ OCI Functions creates a function from an image in Container Registry (OCIR)
 [in the current region](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionscreatingfunction-task.htm),
 so copy the release image there. Pick a version from the
 [releases](https://github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/releases);
-release `vX.Y.Z` has the image tags `X.Y.Z` and `X.Y`. `latest` is the newest release, so it
-also moves to a new major version; deploy a full version instead.
+release `vX.Y.Z` has the image tags `X.Y.Z` and `X.Y`. `latest` is the most recently
+published release, so it also moves to a new major version; deploy a full version instead.
 
 ### Verify the release image
 
