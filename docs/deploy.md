@@ -124,7 +124,7 @@ contain the ntfy topic.
 
 | Log text or response | Meaning |
 |---|---|
-| `ntfy-relay handler error` | The message was not published. `stage` names the failing step, such as `load_env` (a missing key), `read_topic_secret` (Vault or IAM) or `publish_ntfy` (ntfy refused or was unreachable). The message is [not sent again](messages.md#lost-messages). |
+| `ntfy-relay handler error` | The message was not published. `stage` names the failing step, such as `load_env` (a missing key), `read_topic_secret` (Vault or IAM) or `publish_ntfy` (ntfy refused or was unreachable). See [Failed deliveries](messages.md#failed-deliveries). |
 | `401` with `unauthorized` | The request came through API Gateway without a valid HCP Terraform signature. |
 | `duplicate check failed; publishing anyway` | The relay could not read the topic, for example because the token may only write. The message was still sent. |
 | `skipped redelivered notification` | The topic already had this message. |
