@@ -51,7 +51,7 @@ environment.
   link to the upstream documentation for any payload field or API behavior the
   code relies on.
 - Go code uses the standard library first and passes
-  [golangci-lint](https://golangci-lint.run/) with the repository's settings.
+  `golangci-lint run`; [mise](https://mise.jdx.dev/) installs the pinned version.
 - Never log or return secret values (ntfy topic, tokens, access credentials);
   log only redacted text or booleans.
 - GitHub Actions are pinned to full commit SHAs, and container base images to

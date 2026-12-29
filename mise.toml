@@ -1,0 +1,8 @@
+# Command-line tools for CI and local checks. mise.lock records the URL and SHA-256 of
+# each release; `mise install` fails when a download does not match.
+[settings]
+lockfile = true
+locked = true
+
+[tools]
+golangci-lint = "2.16.0"
