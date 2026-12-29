@@ -90,7 +90,8 @@ the [Fn CLI](https://github.com/fnproject/cli) with a
 
 2. **Copy the release image** to OCIR, because OCI Functions runs images from there.
    The password is an
-   [auth token](https://docs.oracle.com/en-us/iaas/Content/Registry/Tasks/registrypushingimagesusingthedockercli.htm):
+   [auth token](https://docs.oracle.com/en-us/iaas/Content/Registry/Tasks/registrypushingimagesusingthedockercli.htm);
+   a federated user logs in as `<namespace>/<domain-name>/<username>`:
 
    ```bash
    docker login -u '<namespace>/<username>' <region-key>.ocir.io
@@ -115,23 +116,24 @@ the [Fn CLI](https://github.com/fnproject/cli) with a
    `ALL {resource.type = 'fnfunc', resource.id = '<function-ocid>'}` and this policy:
 
    ```text
-   Allow service FaaS to use virtual-network-family in compartment id <compartment-ocid>
+   Allow service FaaS to use virtual-network-family in compartment id <network-compartment-ocid>
    Allow service FaaS to read repos in tenancy
-   Allow dynamic-group <function-group> to read secret-bundles in compartment id <compartment-ocid> where all {target.secret.name='ntfy-alert-topic'}
-   Allow dynamic-group <function-group> to read secret-bundles in compartment id <compartment-ocid> where all {target.secret.name='ntfy-function-relay-token'}
+   Allow dynamic-group <function-group> to read secret-bundles in compartment id <vault-compartment-ocid> where all {target.secret.name='ntfy-alert-topic'}
+   Allow dynamic-group <function-group> to read secret-bundles in compartment id <vault-compartment-ocid> where all {target.secret.name='ntfy-function-relay-token'}
    ```
 
 5. **Subscribe the function to your topic and send a test message:**
 
    ```bash
    oci ons subscription create --protocol ORACLE_FUNCTIONS \
-     --compartment-id <compartment-ocid> --topic-id <topic-ocid> \
+     --compartment-id <topic-compartment-ocid> --topic-id <topic-ocid> \
      --subscription-endpoint <function-ocid>
    oci ons message publish --topic-id <topic-ocid> --body "Hello from OCI"
    ```
 
    Plain text like this arrives as `WARNING · OCI notification`. Alarms that use the
-   topic as their destination now reach ntfy. If nothing arrives, see
+   topic as their destination now reach ntfy. New policies can take up to 15 minutes to
+   work: if nothing arrives, publish the message again after that, then see
    [Troubleshooting](docs/deploy.md#troubleshooting).
 
 The [deployment guide](docs/deploy.md) covers image verification, CPU

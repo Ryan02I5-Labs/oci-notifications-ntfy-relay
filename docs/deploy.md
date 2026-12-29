@@ -16,7 +16,9 @@ published release, so it also moves to a new major version; deploy a full versio
 
 Each release image has a build provenance
 [attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
-Verify it, then copy the image by digest:
+Verify it, then copy the image by digest. The password for `docker login` is an
+[auth token](https://docs.oracle.com/en-us/iaas/Content/Registry/Tasks/registrypushingimagesusingthedockercli.htm),
+and a federated user logs in as `<namespace>/<domain-name>/<username>`:
 
 ```bash
 IMAGE=ghcr.io/ryan02i5-labs/oci-notifications-ntfy-relay
@@ -64,7 +66,9 @@ Use the `fn` commands in the quick start, or the
 `func.yaml` sets 128 MB of memory and a 30 second timeout, which are also the
 [OCI Functions defaults](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionscustomizing.htm).
 The function calls OCI APIs and `https://<NTFY_HOST>`, so the application's subnet
-must allow both.
+must allow both. A private subnet needs a
+[NAT gateway](https://docs.oracle.com/en-us/iaas/Content/Network/Tasks/NATgateway.htm) to
+reach an ntfy server on the internet; a service gateway reaches only Oracle's services.
 
 All keys are in [Configuration](../README.md#configuration).
 
@@ -75,11 +79,11 @@ The function's dynamic group uses the rule
 
 | Needed for | Policy statement |
 |---|---|
-| OCI Functions to use the subnet | `Allow service FaaS to use virtual-network-family in compartment id <compartment-ocid>` |
+| OCI Functions to use the subnet | `Allow service FaaS to use virtual-network-family in compartment id <network-compartment-ocid>` |
 | OCI Functions to pull the image | `Allow service FaaS to read repos in tenancy` |
-| Each Vault secret you configure | `Allow dynamic-group <function-group> to read secret-bundles in compartment id <compartment-ocid> where all {target.secret.name='<secret-name>'}` |
-| Update counts, errata and package names in OSMH messages (optional) | `Allow dynamic-group <function-group> to read osmh-family in compartment id <compartment-ocid>` |
-| HCP Terraform through API Gateway | `Allow dynamic-group <gateway-group> to use functions-family in compartment id <compartment-ocid>` |
+| Each Vault secret you configure | `Allow dynamic-group <function-group> to read secret-bundles in compartment id <vault-compartment-ocid> where all {target.secret.name='<secret-name>'}` |
+| Update counts, errata and package names in OSMH messages (optional) | `Allow dynamic-group <function-group> to read osmh-family in compartment id <osmh-compartment-ocid>` |
+| HCP Terraform through API Gateway | `Allow dynamic-group <gateway-group> to use functions-family in compartment id <function-compartment-ocid>` |
 
 The gateway's dynamic group uses the rule
 `ALL {resource.type = 'apigateway', resource.id = '<gateway-ocid>'}`
