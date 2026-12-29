@@ -1,0 +1,28 @@
+{
+  "why": "A run that waits for confirmation says so first and keeps only the first line of the run message.",
+  "gateway": {
+    "headers": {
+      "x-tfe-notification-signature": "cee9981edbf140731c1802e6a0ed6298783f56c752445f9aefaf82daa773fa2622ff09f9023c4ce432fa8144a3c262510800d0b8cf7f9564c24b30e4c542568d"
+    }
+  },
+  "body": "{\"payload_version\":1,\"run_url\":\"https://app.terraform.io/app/example-org/example-workspace/runs/run-example\",\"run_id\":\"run-example\",\"run_message\":\"feat: example change (#1)\\n\\nLonger description that the phone does not need.\",\"workspace_name\":\"example-workspace\",\"organization_name\":\"example-org\",\"notifications\":[{\"message\":\"Cost Estimated - Needs Confirmation\",\"trigger\":\"run:needs_attention\",\"run_status\":\"cost_estimated\"}]}",
+  "ntfy": [
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "NEEDS CONFIRMATION · example-workspace",
+        "message": "The run waits for confirmation: confirm or discard the apply (or override the policy check) in HCP Terraform.\nfeat: example change (#1)\nsource: HCP Terraform · status: cost_estimated · trigger: run:needs_attention\norganization: example-org\nrun_id: run-example\nrun_url: https://app.terraform.io/app/example-org/example-workspace/runs/run-example",
+        "tags": [
+          "hourglass_flowing_sand"
+        ],
+        "priority": 2,
+        "click": "https://app.terraform.io/app/example-org/example-workspace/runs/run-example"
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}

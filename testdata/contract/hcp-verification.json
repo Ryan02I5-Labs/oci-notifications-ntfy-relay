@@ -1,0 +1,27 @@
+{
+  "why": "HCP Terraform sends this request, with empty run fields, when a notification is set up.",
+  "gateway": {
+    "headers": {
+      "x-tfe-notification-signature": "f0b1d716b27916e23235d7ba3b0bf7b723ac44aaaf27b585b399daa71f5fa9f0f29ec408f4b66ad50b3b6573dea21f44a6e176485c232f25780ed5a4f19b92e6"
+    }
+  },
+  "body": "{\"payload_version\":1,\"notification_configuration_id\":\"nc-example\",\"run_url\":null,\"run_id\":null,\"run_message\":null,\"workspace_name\":null,\"organization_name\":null,\"notifications\":[{\"message\":\"Verification of example notification\",\"trigger\":\"verification\",\"run_status\":null}]}",
+  "ntfy": [
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "TEST NOTIFICATION · example notification",
+        "message": "Verification of example notification\nsource: HCP Terraform · trigger: verification\nnotification_configuration_id: nc-example",
+        "tags": [
+          "information_source"
+        ],
+        "priority": 2
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}

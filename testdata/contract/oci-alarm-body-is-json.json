@@ -1,0 +1,48 @@
+{
+  "why": "An alarm body that looks like JSON is shown as text. Its fields do not change the title or the priority.",
+  "payload": {
+    "dedupeKey": "example-key",
+    "title": "example | web | CPU high",
+    "body": "{\"severity\": \"INFO\", \"status\": \"OK\"}",
+    "type": "OK_TO_FIRING",
+    "severity": "CRITICAL",
+    "timestampEpochMillis": 1793354400000,
+    "timestamp": "2026-10-30T10:00:00Z",
+    "alarmMetaData": [
+      {
+        "alarmUrl": "https://cloud.oracle.com/monitoring/alarms/example"
+      }
+    ]
+  },
+  "ntfy": [
+    {
+      "call": "GET /example-topic/json",
+      "query": {
+        "poll": "1",
+        "since": "3h"
+      },
+      "reply": {
+        "status": 200,
+        "messages": []
+      }
+    },
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "CRITICAL · example | web | CPU high",
+        "message": "{\"severity\": \"INFO\", \"status\": \"OK\"}\nsource: OCI Alarm · state: OK_TO_FIRING · time: 2026-10-30 10:00:00 UTC\nalarm_url: https://cloud.oracle.com/monitoring/alarms/example",
+        "tags": [
+          "rotating_light"
+        ],
+        "priority": 5,
+        "click": "https://cloud.oracle.com/monitoring/alarms/example",
+        "sequence_id": "oci-da7749c5486d6c1ca0bfa11bd79ad9bcf9db756e"
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}

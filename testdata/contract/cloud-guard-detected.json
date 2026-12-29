@@ -1,0 +1,59 @@
+{
+  "why": "A detected Cloud Guard problem is as urgent as its risk level and names the affected resource.",
+  "payload": {
+    "eventType": "com.oraclecloud.cloudguard.problemdetected",
+    "cloudEventsVersion": "0.1",
+    "eventTypeVersion": "2.0",
+    "source": "CloudGuardResponderEngine",
+    "eventTime": "2026-10-29T04:00:00Z",
+    "contentType": "application/json",
+    "data": {
+      "compartmentName": "example",
+      "resourceName": "Bucket is public",
+      "resourceId": "example-problem-id",
+      "additionalDetails": {
+        "problemDescription": "Object Storage supports anonymous access.",
+        "riskLevel": "CRITICAL",
+        "problemRecommendation": "Ensure the bucket is not public.",
+        "status": "OPEN",
+        "problemType": "CONFIG_CHANGE",
+        "resourceName": "example-bucket",
+        "resourceType": "Bucket",
+        "firstDetected": "2026-10-29T03:58:00.000Z",
+        "lastDetected": "2026-10-29T03:58:00.000Z",
+        "region": "ap-osaka-1"
+      }
+    },
+    "eventID": "example-event"
+  },
+  "ntfy": [
+    {
+      "call": "GET /example-topic/json",
+      "query": {
+        "poll": "1",
+        "since": "3h"
+      },
+      "reply": {
+        "status": 200,
+        "messages": []
+      }
+    },
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "CRITICAL · Bucket is public",
+        "message": "Object Storage supports anonymous access.\nsource: OCI Cloud Guard · risk: CRITICAL · event: detected · resource: example-bucket · resource_type: Bucket · region: ap-osaka-1\nrecommendation: Ensure the bucket is not public.\ncompartment: example\nstatus: OPEN\nfirst_detected: 2026-10-29 03:58:00 UTC\nlast_detected: 2026-10-29 03:58:00 UTC\nproblem_id: example-problem-id",
+        "tags": [
+          "rotating_light"
+        ],
+        "priority": 5,
+        "sequence_id": "oci-48eb99fb8d8758886cf3368b66fffbdd052e66dd"
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}

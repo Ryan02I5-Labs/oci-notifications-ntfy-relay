@@ -1,0 +1,12 @@
+{
+  "why": "A request through the gateway comes from the public internet. Without a signature it is refused before anything is published.",
+  "gateway": {
+    "headers": {}
+  },
+  "payload": {
+    "title": "spoofed",
+    "body": "click here"
+  },
+  "ntfy": [],
+  "result": "unauthorized"
+}

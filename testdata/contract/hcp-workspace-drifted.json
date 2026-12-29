@@ -1,0 +1,27 @@
+{
+  "why": "Workspace notifications carry their fields in details instead of notifications.",
+  "gateway": {
+    "headers": {
+      "x-tfe-notification-signature": "ff135502bfe30ded0c00238857af8161c1eb5f7ac5a6ac9a2c3fb0a4a1ac478dfa1b34192878ea597e3498d18beb0cef33586ba6b240d27505819b8848864a0b"
+    }
+  },
+  "body": "{\"payload_version\":\"2\",\"notification_configuration_id\":\"nc-example\",\"trigger_scope\":\"assessment\",\"trigger\":\"assessment:drifted\",\"message\":\"Drift Detected\",\"details\":{\"workspace_name\":\"example-workspace\",\"organization_name\":\"example-org\"}}",
+  "ntfy": [
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "INFO · example-workspace",
+        "message": "Drift Detected\nsource: HCP Terraform · trigger: assessment:drifted\norganization: example-org",
+        "tags": [
+          "information_source"
+        ],
+        "priority": 2
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}

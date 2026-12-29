@@ -1,0 +1,59 @@
+{
+  "why": "A remediated problem is a quiet message, whatever its risk level.",
+  "payload": {
+    "eventType": "com.oraclecloud.cloudguard.problemremediated",
+    "cloudEventsVersion": "0.1",
+    "eventTypeVersion": "2.0",
+    "source": "CloudGuardResponderEngine",
+    "eventTime": "2026-10-29T04:00:00Z",
+    "contentType": "application/json",
+    "data": {
+      "compartmentName": "example",
+      "resourceName": "Bucket is public",
+      "resourceId": "example-problem-id",
+      "additionalDetails": {
+        "problemDescription": "Object Storage supports anonymous access.",
+        "riskLevel": "HIGH",
+        "problemRecommendation": "Ensure the bucket is not public.",
+        "status": "OPEN",
+        "problemType": "CONFIG_CHANGE",
+        "resourceName": "example-bucket",
+        "resourceType": "Bucket",
+        "firstDetected": "2026-10-29T03:58:00.000Z",
+        "lastDetected": "2026-10-29T03:58:00.000Z",
+        "region": "ap-osaka-1"
+      }
+    },
+    "eventID": "example-event"
+  },
+  "ntfy": [
+    {
+      "call": "GET /example-topic/json",
+      "query": {
+        "poll": "1",
+        "since": "3h"
+      },
+      "reply": {
+        "status": 200,
+        "messages": []
+      }
+    },
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "RESOLVED · Bucket is public",
+        "message": "Object Storage supports anonymous access.\nsource: OCI Cloud Guard · risk: HIGH · event: resolved · resource: example-bucket · resource_type: Bucket · region: ap-osaka-1\nrecommendation: Ensure the bucket is not public.\ncompartment: example\nstatus: OPEN\nfirst_detected: 2026-10-29 03:58:00 UTC\nlast_detected: 2026-10-29 03:58:00 UTC\nproblem_id: example-problem-id",
+        "tags": [
+          "white_check_mark"
+        ],
+        "priority": 2,
+        "sequence_id": "oci-48eb99fb8d8758886cf3368b66fffbdd052e66dd"
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}

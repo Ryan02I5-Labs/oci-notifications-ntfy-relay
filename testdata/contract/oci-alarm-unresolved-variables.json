@@ -1,0 +1,48 @@
+{
+  "why": "OCI leaves dynamic variables unresolved in a RESET message. They are removed together with their separator.",
+  "payload": {
+    "dedupeKey": "example-key",
+    "title": "example | web | CPU high | {{{dimensions.node}}}",
+    "body": "CPU above 90% | {{metricValues}} | 5 minutes.",
+    "type": "RESET",
+    "severity": "CRITICAL",
+    "timestampEpochMillis": 1793354400000,
+    "timestamp": "2026-10-30T10:00:00Z",
+    "alarmMetaData": [
+      {
+        "alarmUrl": "https://cloud.oracle.com/monitoring/alarms/example"
+      }
+    ]
+  },
+  "ntfy": [
+    {
+      "call": "GET /example-topic/json",
+      "query": {
+        "poll": "1",
+        "since": "3h"
+      },
+      "reply": {
+        "status": 200,
+        "messages": []
+      }
+    },
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "RESET · example | web | CPU high",
+        "message": "The metric stopped reporting, so the alarm ended without a confirmed recovery. Check that the resource is healthy. Its text from when it fired:\nCPU above 90% | 5 minutes.\nsource: OCI Alarm · severity: CRITICAL · time: 2026-10-30 10:00:00 UTC\nalarm_url: https://cloud.oracle.com/monitoring/alarms/example",
+        "tags": [
+          "information_source"
+        ],
+        "priority": 3,
+        "click": "https://cloud.oracle.com/monitoring/alarms/example",
+        "sequence_id": "oci-1672ebb973828c838190d71e08e721a48b62cb7d"
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}

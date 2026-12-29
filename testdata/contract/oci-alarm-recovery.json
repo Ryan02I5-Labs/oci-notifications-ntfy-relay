@@ -1,0 +1,48 @@
+{
+  "why": "A recovery leaves out the alarm body, which describes the problem as still present, and is quieter than the alarm.",
+  "payload": {
+    "dedupeKey": "example-key",
+    "title": "example | web | CPU high",
+    "body": "CPU above 90% for 5 minutes.",
+    "type": "FIRING_TO_OK",
+    "severity": "CRITICAL",
+    "timestampEpochMillis": 1793354400000,
+    "timestamp": "2026-10-30T10:00:00Z",
+    "alarmMetaData": [
+      {
+        "alarmUrl": "https://cloud.oracle.com/monitoring/alarms/example"
+      }
+    ]
+  },
+  "ntfy": [
+    {
+      "call": "GET /example-topic/json",
+      "query": {
+        "poll": "1",
+        "since": "3h"
+      },
+      "reply": {
+        "status": 200,
+        "messages": []
+      }
+    },
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "RESOLVED · example | web | CPU high",
+        "message": "source: OCI Alarm · severity: CRITICAL · time: 2026-10-30 10:00:00 UTC\nalarm_url: https://cloud.oracle.com/monitoring/alarms/example",
+        "tags": [
+          "white_check_mark"
+        ],
+        "priority": 2,
+        "click": "https://cloud.oracle.com/monitoring/alarms/example",
+        "sequence_id": "oci-2846b8d9b4a789ef6111f4fdc7fb34a5a3132a93"
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}
