@@ -1,4 +1,4 @@
-// Command oci-ntfy-relay is an OCI Function that publishes OCI and HCP Terraform
+// Command oci-notifications-ntfy-relay is an OCI Function that publishes OCI and HCP Terraform
 // notifications to ntfy.
 package main
 
