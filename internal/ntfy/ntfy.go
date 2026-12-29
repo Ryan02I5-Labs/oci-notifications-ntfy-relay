@@ -26,6 +26,9 @@ const (
 	// maxTitle is the longest title in bytes that ntfy accepts (messageTitleSizeLimit,
 	// https://github.com/binwiederhier/ntfy/blob/v2.40.0/server/config.go).
 	maxTitle = 1024
+	// maxBody is the longest JSON in bytes that ntfy accepts: twice its default message size
+	// (transformBodyJSON in https://github.com/binwiederhier/ntfy/blob/v2.40.0/server/server.go).
+	maxBody = 2 * 4096
 	// searchWindow covers the two hours for which OCI Notifications retries by default
 	// (https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm).
 	// ntfy caches messages for 12 hours by default (https://docs.ntfy.sh/config/).
@@ -114,13 +117,22 @@ func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID 
 	}
 	// JSON carries UTF-8 titles as they are; a Title header would need RFC 2047 encoding
 	// (https://docs.ntfy.sh/publish/#publish-as-json).
-	body, err := encode(map[string]any{
+	fields := map[string]any{
 		"topic":    c.Topic,
 		"title":    cut(message.Title, maxTitle),
 		"message":  message.Text,
 		"tags":     []string{message.Tag},
 		"priority": message.Priority,
-	}, map[string]string{"click": message.Click, "sequence_id": sequenceID})
+	}
+	optional := map[string]string{"click": message.Click, "sequence_id": sequenceID}
+	body, err := encode(fields, optional)
+	// Quotes, line breaks and control characters grow in JSON, to at most six times their
+	// size, so a text within ntfy's message size can still make the JSON too long.
+	for text := message.Text; err == nil && len(body) > maxBody && text != ""; {
+		text = cut(text, max(0, len(text)-(len(body)-maxBody+5)/6))
+		fields["message"] = text
+		body, err = encode(fields, optional)
+	}
 	if err != nil {
 		return err
 	}
