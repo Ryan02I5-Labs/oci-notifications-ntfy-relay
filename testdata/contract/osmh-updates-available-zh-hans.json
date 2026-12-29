@@ -1,0 +1,111 @@
+{
+  "why": "The Chinese text carries the same facts as the English one.",
+  "env": {
+    "NTFY_LANGUAGE": "zh-Hans"
+  },
+  "payload": {
+    "eventType": "com.oraclecloud.osmh.refreshsoftwareonmanagedinstance",
+    "cloudEventsVersion": "0.1",
+    "eventTypeVersion": "2.0",
+    "source": "osmh",
+    "eventTime": "2026-10-30T10:00:00Z",
+    "contentType": "application/json",
+    "data": {
+      "compartmentName": "example",
+      "resourceName": "example-worker",
+      "resourceId": "example-instance-id"
+    },
+    "eventID": "example-event"
+  },
+  "osmh": [
+    {
+      "call": "GET /managedInstances/example-instance-id",
+      "reply": {
+        "status": 200,
+        "json": {
+          "id": "example-instance-id",
+          "displayName": "example-worker",
+          "osName": "Oracle Linux Server",
+          "osVersion": "9",
+          "updatesAvailable": 12,
+          "securityUpdatesAvailable": 2,
+          "bugUpdatesAvailable": 4,
+          "enhancementUpdatesAvailable": 5,
+          "otherUpdatesAvailable": 1,
+          "isRebootRequired": true
+        }
+      }
+    },
+    {
+      "call": "GET /managedInstances/example-instance-id/errata",
+      "query": {
+        "classificationType": "SECURITY",
+        "limit": "2",
+        "sortBy": "name"
+      },
+      "reply": {
+        "status": 200,
+        "json": {
+          "items": [
+            {
+              "name": "ELSA-2026-1000"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "GET /managedInstances/example-instance-id/updatablePackages",
+      "query": {
+        "classificationType": "SECURITY",
+        "limit": "3",
+        "sortBy": "displayName"
+      },
+      "reply": {
+        "status": 200,
+        "json": {
+          "items": [
+            {
+              "name": "openssl",
+              "packageClassification": "UPDATABLE"
+            },
+            {
+              "name": "openssl-libs",
+              "packageClassification": "UPDATABLE"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "ntfy": [
+    {
+      "call": "GET /example-topic/json",
+      "query": {
+        "poll": "1",
+        "since": "3h"
+      },
+      "reply": {
+        "status": 200,
+        "messages": []
+      }
+    },
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "提示 · example-worker：刷新软件清单",
+        "message": "可用更新：共 12 个，安全 2 个，缺陷修复 4 个，功能增强 5 个，其他 1 个\n来源：OCI OS Management Hub · 对象：example-worker · 事件：刷新软件清单 · 时间：2026-10-30 10:00:00 UTC · 系统：Oracle Linux Server 9 · 需要重启：是\n安全公告：ELSA-2026-1000\n软件包示例：openssl，openssl-libs\n下一步：先在 OCI OS Management Hub 查看这台实例，再安排维护。",
+        "tags": [
+          "information_source"
+        ],
+        "priority": 2,
+        "sequence_id": "oci-48eb99fb8d8758886cf3368b66fffbdd052e66dd"
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}

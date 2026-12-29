@@ -1,0 +1,93 @@
+{
+  "why": "Errata and packages are extras. When only they cannot be read, the counts are still shown.",
+  "payload": {
+    "eventType": "com.oraclecloud.osmh.refreshsoftwareonmanagedinstance",
+    "cloudEventsVersion": "0.1",
+    "eventTypeVersion": "2.0",
+    "source": "osmh",
+    "eventTime": "2026-10-30T10:00:00Z",
+    "contentType": "application/json",
+    "data": {
+      "compartmentName": "example",
+      "resourceName": "example-worker",
+      "resourceId": "example-instance-id"
+    },
+    "eventID": "example-event"
+  },
+  "osmh": [
+    {
+      "call": "GET /managedInstances/example-instance-id",
+      "reply": {
+        "status": 200,
+        "json": {
+          "id": "example-instance-id",
+          "displayName": "example-worker",
+          "osName": "Oracle Linux Server",
+          "osVersion": "9",
+          "updatesAvailable": 3,
+          "securityUpdatesAvailable": 1
+        }
+      }
+    },
+    {
+      "call": "GET /managedInstances/example-instance-id/errata",
+      "query": {
+        "classificationType": "SECURITY",
+        "limit": "2",
+        "sortBy": "name"
+      },
+      "reply": {
+        "status": 404,
+        "json": {
+          "code": "NotAuthorizedOrNotFound",
+          "message": "Authorization failed or requested resource not found."
+        }
+      }
+    },
+    {
+      "call": "GET /managedInstances/example-instance-id/updatablePackages",
+      "query": {
+        "classificationType": "SECURITY",
+        "limit": "3",
+        "sortBy": "displayName"
+      },
+      "reply": {
+        "status": 404,
+        "json": {
+          "code": "NotAuthorizedOrNotFound",
+          "message": "Authorization failed or requested resource not found."
+        }
+      }
+    }
+  ],
+  "ntfy": [
+    {
+      "call": "GET /example-topic/json",
+      "query": {
+        "poll": "1",
+        "since": "3h"
+      },
+      "reply": {
+        "status": 200,
+        "messages": []
+      }
+    },
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "INFO · example-worker: Refresh software inventory",
+        "message": "updates: 3 total, 1 security\nsource: OCI OS Management Hub · object: example-worker · event: Refresh software inventory · time: 2026-10-30 10:00:00 UTC · os: Oracle Linux Server 9 · reboot_required: no\nnext_hop: review this managed instance in OCI OS Management Hub before scheduling maintenance.",
+        "tags": [
+          "information_source"
+        ],
+        "priority": 2,
+        "sequence_id": "oci-48eb99fb8d8758886cf3368b66fffbdd052e66dd"
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}

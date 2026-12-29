@@ -11,6 +11,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qsl, urlsplit
 
 import requests
+from oci._vendor import requests as oci_requests
 
 import func
 
@@ -27,7 +28,9 @@ ENVIRONMENT = {
 }
 RESULTS = {200: "ok", 401: "unauthorized", 500: "failed"}
 REQUIRED = {"why", "ntfy", "result"}
-OPTIONAL = {"env", "gateway", "payload", "body"}
+OPTIONAL = {"env", "gateway", "osmh", "payload", "body"}
+NTFY_URL = "https://ntfy.example.com"
+OSMH_URL = "https://osmh.ap-osaka-1.oci.oraclecloud.com/20220901"
 
 
 class FakeSecretsClient:
@@ -40,18 +43,32 @@ class FakeSecretsClient:
         return types.SimpleNamespace(data=bundle)
 
 
-class FakeNtfy:
+class FakeSigner(func.oci.auth.signers.SecurityTokenSigner):
+    region = "ap-osaka-1"
+
+    def __init__(self):
+        pass
+
+    def __call__(self, request, **_):
+        return request
+
+    do_request_sign = __call__
+
+
+class FakeServer:
     """Stands in for the network below requests, so its URL, status and redirect handling is real."""
 
-    def __init__(self, exchanges):
+    def __init__(self, library, base_url, exchanges):
+        self.library = library
+        self.base_path = urlsplit(base_url).path
         self.replies = [exchange["reply"] for exchange in exchanges]
         self.calls = []
         self.origins = set()
 
     def send(self, request, **_):
         url = urlsplit(request.url)
-        self.origins.add((url.scheme, url.netloc, request.headers.get("Authorization")))
-        call = {"call": f"{request.method} {url.path}"}
+        self.origins.add((f"{url.scheme}://{url.netloc}", request.headers.get("Authorization")))
+        call = {"call": f"{request.method} {url.path.removeprefix(self.base_path)}"}
         if url.query:
             call["query"] = dict(parse_qsl(url.query))
         if request.body:
@@ -59,13 +76,21 @@ class FakeNtfy:
         self.calls.append(call)
         # A call the case does not list still gets an answer; comparing the calls reports it.
         reply = self.replies[len(self.calls) - 1] if len(self.calls) <= len(self.replies) else {"status": 500}
-        response = requests.Response()
+        response = self.library.Response()
         response.status_code = reply["status"]
         response.url = request.url
         response.request = request
         response.encoding = "utf-8"
-        response.raw = io.BytesIO("\n".join(json.dumps(message) for message in reply.get("messages", [])).encode())
+        lines = reply.get("messages", [reply["json"]] if "json" in reply else [])
+        response.raw = io.BytesIO("\n".join(json.dumps(line) for line in lines).encode())
         return response
+
+    def patch(self):
+        return patch.object(self.library.adapters.HTTPAdapter, "send", lambda _, request, **kwargs: self.send(request, **kwargs))
+
+
+def _calls(exchanges):
+    return [{key: value for key, value in exchange.items() if key != "reply"} for exchange in exchanges]
 
 
 class ContractTests(unittest.TestCase):
@@ -88,13 +113,15 @@ class ContractTests(unittest.TestCase):
             HTTPHeaders=lambda: gateway["headers"] if gateway else {},
             RequestURL=lambda: "/webhooks/hcp-terraform" if gateway else None,
         )
-        ntfy = FakeNtfy(case["ntfy"])
+        ntfy = FakeServer(requests, NTFY_URL, case["ntfy"])
+        osmh = FakeServer(oci_requests, OSMH_URL, case.get("osmh", []))
         with (
             patch.dict(os.environ, {**ENVIRONMENT, **case.get("env", {})}),
-            patch.object(func.oci.auth.signers, "get_resource_principals_signer", return_value=object()),
+            patch.object(func.oci.auth.signers, "get_resource_principals_signer", return_value=FakeSigner()),
             patch.object(func.oci.secrets, "SecretsClient", FakeSecretsClient),
             patch.object(func.response, "Response", lambda ctx, response_data, headers, status_code: status_code),
-            patch.object(requests.adapters.HTTPAdapter, "send", lambda _, request, **kwargs: ntfy.send(request, **kwargs)),
+            ntfy.patch(),
+            osmh.patch(),
             self.assertLogs("ntfy-relay", level="DEBUG") as logs,
         ):
             func.LOGGER.debug("assertLogs needs at least one record")
@@ -105,9 +132,9 @@ class ContractTests(unittest.TestCase):
             ):
                 status_code = func.handler(ctx, io.BytesIO(body.encode()))
 
-        expected = [{key: value for key, value in exchange.items() if key != "reply"} for exchange in case["ntfy"]]
-        self.assertEqual(ntfy.calls, expected)
-        self.assertLessEqual(ntfy.origins, {("https", "ntfy.example.com", "Bearer example-token")})
+        self.assertEqual(osmh.calls, _calls(case.get("osmh", [])))
+        self.assertEqual(ntfy.calls, _calls(case["ntfy"]))
+        self.assertLessEqual(ntfy.origins, {(NTFY_URL, "Bearer example-token")})
         self.assertEqual(RESULTS[status_code], case["result"])
         for value in SECRETS.values():
             self.assertNotIn(value, "\n".join(logs.output))
