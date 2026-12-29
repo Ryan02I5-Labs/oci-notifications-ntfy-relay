@@ -200,10 +200,13 @@ func (n *network) answer(expected *[]exchange, request *http.Request, prefix str
 	want := (*expected)[0]
 	*expected = (*expected)[1:]
 	got.Reply = want.Reply
-	// The relay adds a random sequence ID to a message that has none, for its retries.
+	// The relay adds a random sequence ID to a message that has none, for its retries. A case
+	// cannot list it, so it must be there and is then left out of the comparison.
 	sent, _ := got.JSON.(map[string]any)
-	listed, _ := want.JSON.(map[string]any)
-	if id, _ := sent["sequence_id"].(string); len(id) == 26 && listed["sequence_id"] == nil {
+	if listed, ok := want.JSON.(map[string]any); ok && listed["sequence_id"] == nil {
+		if id, _ := sent["sequence_id"].(string); len(id) != 26 {
+			n.t.Errorf("the message has no random sequence ID: %q", id)
+		}
 		delete(sent, "sequence_id")
 	}
 	if !reflect.DeepEqual(got, want) {

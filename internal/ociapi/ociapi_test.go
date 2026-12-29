@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -52,11 +53,12 @@ func newIdentity(t *testing.T) common.ConfigurationProvider {
 	return common.NewRawConfigurationProvider("tenancy", "user", "ap-osaka-1", "fingerprint", string(block), nil)
 }
 
-// silent accepts requests but never answers.
-type silent struct{ calls int }
+// silent accepts requests but never answers. The SDK can still send one when its caller has
+// given up, so the count is atomic.
+type silent struct{ calls atomic.Int32 }
 
 func (s *silent) RoundTrip(request *http.Request) (*http.Response, error) {
-	s.calls++
+	s.calls.Add(1)
 	<-request.Context().Done()
 	return nil, request.Context().Err()
 }
@@ -71,13 +73,13 @@ func TestSilentServices(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 28*time.Second)
 		defer cancel()
-		if _, err := client.Secret(ctx, "name"); err == nil || network.calls < 2 {
-			t.Errorf("a request without an answer was not tried again: %d calls, %v", network.calls, err)
+		if _, err := client.Secret(ctx, "name"); err == nil || network.calls.Load() < 2 {
+			t.Errorf("a request without an answer was not tried again: %d calls, %v", network.calls.Load(), err)
 		}
 
 		start := time.Now()
 		_, err = client.ManagedInstance(t.Context(), "id")
-		if waited := time.Since(start); err == nil || waited > 10*time.Second {
+		if waited := time.Since(start); err == nil || waited != 10*time.Second {
 			t.Errorf("waited %v for details that are optional, %v", waited, err)
 		}
 	})
