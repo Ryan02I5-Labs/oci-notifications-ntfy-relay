@@ -45,5 +45,13 @@ jobs:
       - name: Fuzz
         env:
           TARGET: ${{ matrix.target }}
-        # A failure prints the input and how to run it again.
+        # A failure prints the command that runs the input again, once the file from the artifact is
+        # in internal/event/testdata/fuzz/.
         run: go test ./internal/event -run '^$' -fuzz "^${TARGET}\$" -fuzztime 3m -fuzzminimizetime 10x
+
+      - name: Keep the failing input
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.target }}
+          path: internal/event/testdata/fuzz/

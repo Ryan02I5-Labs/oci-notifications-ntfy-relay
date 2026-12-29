@@ -22,6 +22,9 @@ func FuzzFromOCI(f *testing.F) {
 		if id := notification.SequenceID(); !validID.MatchString(id) {
 			t.Errorf("invalid sequence ID %q", id)
 		}
+		if id, again := notification.SequenceID(), event.ParseOCI(body).SequenceID(); id != again {
+			t.Errorf("the same message got the sequence IDs %q and %q", id, again)
+		}
 		for _, formatter := range formatters() {
 			checkMessage(t, formatter.FromOCI(notification, nil))
 			checkMessage(t, formatter.FromOCI(notification, &event.ManagedInstance{}))
