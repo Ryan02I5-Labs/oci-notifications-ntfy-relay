@@ -79,17 +79,21 @@ how to write alarm texts that read well on a phone.
 
 You need an OCI Functions application, a Container Registry (OCIR) repository in
 the same region, an OCI Vault, a Notifications topic, and an ntfy server that the
-function can reach over HTTPS. The commands use Docker with Buildx and the
-[Fn CLI](https://github.com/fnproject/cli).
+function can reach over HTTPS. The commands use Docker with Buildx, the
+[OCI CLI](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/cliconcepts.htm) and
+the [Fn CLI](https://github.com/fnproject/cli) with a
+[context for your compartment](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionscreatefncontext.htm).
 
 1. **Store two secrets in OCI Vault:** the ntfy topic (here `ntfy-alert-topic`) and
    an ntfy access token with read and write access to it (here
    `ntfy-function-relay-token`).
 
-2. **Copy the release image** to OCIR, because OCI Functions runs images from there:
+2. **Copy the release image** to OCIR, because OCI Functions runs images from there.
+   The password is an
+   [auth token](https://docs.oracle.com/en-us/iaas/Content/Registry/Tasks/registrypushingimagesusingthedockercli.htm):
 
    ```bash
-   docker login <region-key>.ocir.io
+   docker login -u '<namespace>/<username>' <region-key>.ocir.io
    docker buildx imagetools create \
      --tag <region-key>.ocir.io/<namespace>/<repository>:v2.1.0 \
      ghcr.io/ryan02i5-labs/oci-notifications-ntfy-relay:2.1.0
@@ -127,7 +131,8 @@ function can reach over HTTPS. The commands use Docker with Buildx and the
    ```
 
    Plain text like this arrives as `WARNING · OCI notification`. Alarms that use the
-   topic as their destination now reach ntfy.
+   topic as their destination now reach ntfy. If nothing arrives, see
+   [Troubleshooting](docs/deploy.md#troubleshooting).
 
 The [deployment guide](docs/deploy.md) covers image verification, CPU
 architectures, OSMH and Cloud Guard events, HCP Terraform and troubleshooting.
@@ -179,3 +184,6 @@ docker build --target test .
 ## License
 
 [Universal Permissive License v1.0](LICENSE.txt).
+
+This is an independent project. It is not affiliated with or endorsed by Oracle, HashiCorp
+or ntfy; their names belong to their owners.
