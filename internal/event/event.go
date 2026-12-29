@@ -40,6 +40,8 @@ const (
 
 // Message is one ntfy message.
 type Message struct {
+	// Source names the service that the notification is about.
+	Source   string
 	Title    string
 	Text     string
 	Tag      string

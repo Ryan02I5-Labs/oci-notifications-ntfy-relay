@@ -34,7 +34,7 @@ func (f Formatter) FromHCP(body []byte) (Message, error) {
 			f.meta("HCP Terraform", field{"trigger", "verification"}, field{"organization", organization}, field{"workspace", workspace}),
 		}
 		lines = append(lines, f.details(field{"notification_configuration_id", id})...)
-		return Message{Title: title(f.t("TEST NOTIFICATION"), target), Text: text(lines), Tag: tagInfo, Priority: prioritySilent}, nil
+		return Message{Source: "hcp-terraform", Title: title(f.t("TEST NOTIFICATION"), target), Text: text(lines), Tag: tagInfo, Priority: prioritySilent}, nil
 	}
 
 	status := notification.str("run_status")
@@ -68,7 +68,7 @@ func (f Formatter) FromHCP(body []byte) (Message, error) {
 	if reason != "" {
 		what = reason + " · " + what
 	}
-	return Message{Title: title(word, what), Text: text(lines), Tag: tag, Priority: priority(tag), Click: url}, nil
+	return Message{Source: "hcp-terraform", Title: title(word, what), Text: text(lines), Tag: tag, Priority: priority(tag), Click: url}, nil
 }
 
 // hcpTag looks at both the run status and the trigger, because a run:needs_attention

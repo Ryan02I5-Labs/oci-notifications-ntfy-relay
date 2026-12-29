@@ -65,12 +65,17 @@ func (n OCI) ManagedInstanceID() string {
 // FromOCI formats a message from OCI Notifications. The instance adds details to an OS
 // Management Hub event; it is nil when it is not known.
 func (f Formatter) FromOCI(n OCI, instance *ManagedInstance) Message {
+	var message Message
 	switch {
 	case n.isOSMH():
-		return f.osmh(n.payload, instance)
+		message = f.osmh(n.payload, instance)
+		message.Source = "osmh"
 	case n.isCloudGuard():
-		return f.cloudGuard(n.payload)
+		message = f.cloudGuard(n.payload)
+		message.Source = "cloud-guard"
 	default:
-		return f.alarm(n.payload, n.raw)
+		message = f.alarm(n.payload, n.raw)
+		message.Source = "monitoring"
 	}
+	return message
 }
