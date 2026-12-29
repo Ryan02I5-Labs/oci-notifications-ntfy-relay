@@ -112,7 +112,7 @@ func TestPublishKeepsTheJSONWithinNtfysLimit(t *testing.T) {
 	for name, text := range map[string]string{
 		"quotes":             strings.Repeat(`"`, 4096),
 		"control characters": strings.Repeat("\x01", 4096),
-		"characters":         strings.Repeat("中\n", 1024),
+		"characters":         strings.Repeat("中\x01", 1024),
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := statuses(200)
@@ -129,6 +129,12 @@ func TestPublishKeepsTheJSONWithinNtfysLimit(t *testing.T) {
 				t.Errorf("the text is not the start of the original: %q", sent)
 			}
 		})
+	}
+}
+
+func TestCutStopsAtTheStart(t *testing.T) {
+	if got := cut("\x80\x80", 1); got != "" {
+		t.Errorf("got %q", got)
 	}
 }
 
