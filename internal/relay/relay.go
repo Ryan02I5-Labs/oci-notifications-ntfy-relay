@@ -40,7 +40,7 @@ type Relay struct {
 	NtfyHost  string
 	// The names of the secrets. HCPKeySecret may be empty when HCP Terraform is not used.
 	TopicSecret, TokenSecret, HCPKeySecret string
-	// Transport reaches ntfy; it is http.DefaultTransport when nil.
+	// Transport reaches ntfy; see ntfy.Client for its default.
 	Transport http.RoundTripper
 	Log       *slog.Logger
 }
