@@ -61,11 +61,32 @@ A message longer than ntfy's default limit of 4,096 bytes is cut.
   that is the commit subject.
 - The click link opens the run. Workspace notifications such as drift have no link.
 
+## Failed deliveries
+
+The relay sends each message to ntfy once. When ntfy cannot be reached or refuses the
+message, the relay logs `ntfy-relay handler error` (see
+[Troubleshooting](deploy.md#troubleshooting)) and the message is probably lost:
+
+- OCI Notifications
+  [retries](https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm)
+  when the endpoint does not acknowledge a delivery, for example because OCI Functions is
+  busy. It
+  ["has no information about a function after it's invoked"](https://docs.oracle.com/en-us/iaas/Content/Notification/Tasks/troubleshootingnotifications.htm).
+- Oracle does not say what happens after a function returns an error. In tests in December
+  2026, OCI Functions counted the relay's own errors as successful invocations, and a function
+  that failed with a 502 was not invoked again within 16 minutes. Longer periods and timeouts
+  were not tested.
+
+For alarms that must not be missed, also add an
+[email subscription](https://docs.oracle.com/en-us/iaas/Content/Notification/Tasks/create-subscription-email.htm)
+to the same OCI Notifications topic.
+
 ## Duplicate deliveries
 
 OCI Notifications delivers each message
 [at least once](https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm)
-and retries for two hours by default, so one alarm can invoke the function twice.
+and retries a delivery that was not acknowledged for two hours by default, so one alarm can
+invoke the function twice.
 Following
 [Oracle's guidance](https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationbestpractices.htm),
 the relay identifies an alarm by its `dedupeKey`, `timestampEpochMillis` and `type`, and an

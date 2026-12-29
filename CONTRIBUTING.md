@@ -50,7 +50,8 @@ environment.
 - Follow the existing style in `func.py`: small functions, type hints, and a
   link to the upstream documentation for any payload field or API behavior the
   code relies on.
-- Go code uses the standard library first and passes
+- The Go code in `cmd/` and `internal/` is not part of a release: the published image
+  runs `func.py`. It uses the standard library first and passes
   `golangci-lint run`; [mise](https://mise.jdx.dev/) installs the pinned version.
 - Never log or return secret values (ntfy topic, tokens, access credentials);
   log only redacted text or booleans.
