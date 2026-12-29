@@ -41,9 +41,8 @@ func (r *recorder) FromHCP(_ context.Context, body []byte, signatures []string) 
 }
 
 // start serves the function on a socket, as OCI Functions does
-// (https://github.com/fnproject/docs/blob/master/fn/develop/fn-format.md), and returns a
-// client for it.
-func start(t *testing.T, handler fdk.Handler) *http.Client {
+// (https://github.com/fnproject/docs/blob/master/fn/develop/fn-format.md).
+func start(t *testing.T, handler fdk.Handler) *function {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the FDK cannot listen on a Windows path")
@@ -58,22 +57,33 @@ func start(t *testing.T, handler fdk.Handler) *http.Client {
 	t.Setenv("FN_LISTENER", "unix:"+socket)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	go fdk.HandleContext(ctx, handler)
+	done := make(chan struct{}, 1)
+	go fdk.HandleContext(ctx, fdk.HandlerFunc(func(ctx context.Context, in io.Reader, out io.Writer) {
+		defer func() { done <- struct{}{} }()
+		handler.Serve(ctx, in, out)
+	}))
 	for range 100 {
 		if _, err := os.Stat(socket); err == nil {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	return &http.Client{Transport: &http.Transport{
+	return &function{done: done, client: &http.Client{Transport: &http.Transport{
 		DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return new(net.Dialer).DialContext(ctx, "unix", socket)
 		},
-	}}
+	}}}
 }
 
-func invoke(t *testing.T, client *http.Client, headers map[string]string) (*http.Response, string, error) {
+// function is a served function. It sends to done at the end of each invocation, so that a
+// test can then read what the invocation wrote.
+type function struct {
+	client *http.Client
+	done   chan struct{}
+}
+
+func (f *function) invoke(t *testing.T, headers map[string]string) (*http.Response, string, error) {
 	t.Helper()
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://function/call", strings.NewReader("example body"))
 	if err != nil {
@@ -82,7 +92,12 @@ func invoke(t *testing.T, client *http.Client, headers map[string]string) (*http
 	for name, value := range headers {
 		request.Header.Set(name, value)
 	}
-	response, err := client.Do(request)
+	response, err := f.client.Do(request)
+	select {
+	case <-f.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the function was not invoked")
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -119,8 +134,8 @@ func TestInvocations(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fake := &recorder{err: test.err}
 			var logs bytes.Buffer
-			client := start(t, handler(func() (publisher, error) { return fake, nil }, newLogger(&logs, "")))
-			response, body, err := invoke(t, client, test.headers)
+			served := start(t, handler(func() (publisher, error) { return fake, nil }, newLogger(&logs, "")))
+			response, body, err := served.invoke(t, test.headers)
 			if test.body == "" {
 				if err == nil {
 					t.Errorf("a failed invocation got the response %s %q", response.Status, body)
@@ -153,10 +168,10 @@ func TestWrongConfigurationFailsTheInvocation(t *testing.T) {
 	var logs bytes.Buffer
 	log := newLogger(&logs, "")
 	settings := map[string]string{"NTFY_HOST": "ntfy.example.com", "OCI_VAULT_ID": " "}
-	client := start(t, handler(func() (publisher, error) {
+	served := start(t, handler(func() (publisher, error) {
 		return newRelay(func(name string) string { return settings[name] }, log)
 	}, log))
-	if response, body, err := invoke(t, client, nil); err == nil {
+	if response, body, err := served.invoke(t, nil); err == nil {
 		t.Errorf("got the response %s %q", response.Status, body)
 	}
 	if want := "missing configuration: OCI_VAULT_ID, NTFY_TOPIC_SECRET_NAME, NTFY_TOKEN_SECRET_NAME"; !strings.Contains(logs.String(), want) {
