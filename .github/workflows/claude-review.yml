@@ -11,7 +11,7 @@ name: Claude review
 # (https://github.com/anthropics/claude-code-action/blob/main/docs/security.md)
 
 on:
-  issue_comment:
+  issue_comment: # zizmor: ignore[dangerous-triggers] only the maintainer's comment starts the job
     types: [created]
 
 permissions: {}

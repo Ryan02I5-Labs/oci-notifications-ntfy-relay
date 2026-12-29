@@ -99,6 +99,7 @@ jobs:
         with:
           version: v2026.12.18
           sha256: a893a2fe6f59886986587b6aaa982cd0d7f978eba68b30a5e0959ad564183438
+          install_args: golangci-lint
 
       - name: Lint
         run: golangci-lint run
