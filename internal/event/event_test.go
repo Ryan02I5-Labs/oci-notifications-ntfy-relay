@@ -250,6 +250,32 @@ func TestOCIEventLevels(t *testing.T) {
 	}
 }
 
+func TestHCPFailuresThatAreNotErroredRuns(t *testing.T) {
+	formatter, _ := event.NewFormatter("en", time.UTC)
+	const workspace = `{"trigger":"%s","message":"%s","details":{"run_status":%s,"run_create_error_message":%s,"workspace_name":"example"}}`
+	for name, test := range map[string]struct {
+		body, title string
+		priority    int
+		text        string
+	}{
+		"policy": {
+			`{"workspace_name":"example","notifications":[{"message":"Policy Soft Failed","trigger":"run:completed","run_status":"policy_soft_failed"}]}`,
+			"WARNING · Policy Soft Failed · example", 3, "status: policy_soft_failed",
+		},
+		"assessment":            {fmt.Sprintf(workspace, "assessment:failed", "Assessment Failed", "null", "null"), "WARNING · example", 3, "Assessment Failed\n"},
+		"check":                 {fmt.Sprintf(workspace, "assessment:check_failure", "Check Failed", "null", "null"), "WARNING · example", 3, "Check Failed\n"},
+		"drift":                 {fmt.Sprintf(workspace, "assessment:drifted", "Drift Detected", "null", "null"), "INFO · example", 2, "Drift Detected\n"},
+		"destroy run errored":   {fmt.Sprintf(workspace, "workspace:auto_destroy_results", "Auto Destroy Results", `"errored"`, "null"), "WARNING · errored · example", 3, "status: errored"},
+		"destroy run applied":   {fmt.Sprintf(workspace, "workspace:auto_destroy_results", "Auto Destroy Results", `"applied"`, "null"), "COMPLETED · applied · example", 2, "status: applied"},
+		"destroy run not begun": {fmt.Sprintf(workspace, "workspace:auto_destroy_results", "Auto Destroy Results", "null", `"Configuration version is missing"`), "WARNING · example", 3, "Auto Destroy Results\nConfiguration version is missing\n"},
+	} {
+		got, err := formatter.FromHCP([]byte(test.body))
+		if err != nil || got.Title != test.title || got.Priority != test.priority || !strings.Contains(got.Text, test.text) {
+			t.Errorf("%s: got %+v, %v, want %+v", name, got, err, test)
+		}
+	}
+}
+
 func TestHCPRunThatDidNotFinish(t *testing.T) {
 	formatter, _ := event.NewFormatter("en", time.UTC)
 	for _, test := range []struct {

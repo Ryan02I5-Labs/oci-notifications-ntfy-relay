@@ -9,7 +9,8 @@ import (
 // FromHCP formats an HCP Terraform notification
 // (https://developer.hashicorp.com/terraform/cloud-docs/api-docs/notification-configurations/workspace#notification-payload).
 // Run notifications describe the event in notifications[]; workspace notifications, such as
-// assessment:drifted, use trigger, message and details.
+// assessment:drifted, use trigger, message and details. The details of an automatic destroy run
+// have its status, or the reason why HCP Terraform could not create it.
 func (f Formatter) FromHCP(body []byte) (Message, error) {
 	raw := strings.TrimSpace(string(body))
 	payload, err := parseObject([]byte(raw))
@@ -37,8 +38,12 @@ func (f Formatter) FromHCP(body []byte) (Message, error) {
 		return f.hcp(info, f.t("TEST NOTIFICATION"), target, lines, ""), nil
 	}
 
-	status := notification.str("run_status")
+	status := cmp.Or(notification.str("run_status"), details.str("run_status"))
+	notCreated := details.str("run_create_error_message")
 	rank := hcpLevel(strings.ToLower(status), strings.ToLower(trigger))
+	if notCreated != "" {
+		rank = failed
+	}
 	word := ""
 	reason = cmp.Or(reason, status)
 
@@ -55,6 +60,9 @@ func (f Formatter) FromHCP(body []byte) (Message, error) {
 	}
 	if message != "" {
 		lines = append(lines, message)
+	}
+	if notCreated != "" {
+		lines = append(lines, notCreated)
 	}
 	lines = append(lines, f.meta("HCP Terraform", field{"status", status}, field{"trigger", trigger}))
 	if message == "" {
@@ -87,7 +95,8 @@ func hcpLevel(status, trigger string) level {
 	case status == "canceled", status == "force_canceled":
 		// HCP Terraform sends a canceled run with the trigger run:errored too.
 		return info
-	case either("error"):
+	case either("error"), either("fail"):
+		// "fail" is in policy_soft_failed, assessment:failed and assessment:check_failure.
 		return failed
 	case either("attention"):
 		return waiting
