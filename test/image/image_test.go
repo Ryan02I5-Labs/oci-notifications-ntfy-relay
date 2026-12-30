@@ -518,6 +518,7 @@ func TestNtfyStaysDown(t *testing.T) {
 			b.down.Store(true)
 			body, headers, _ := contractCase(t, name)
 			b.fails(body, headers, "gave up retrying: ntfy answered 503")
+			b.logged("could not check whether ntfy has the message", "ntfy answered 503")
 			b.messages(0)
 		})
 	}
