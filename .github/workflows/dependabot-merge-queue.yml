@@ -16,7 +16,8 @@ name: Dependabot merge queue
 # No pull request code is checked out or run here.
 #
 # Major updates arrive as their own pull requests (dependabot.yml groups only minor and patch) and
-# the Docker base image changes the runtime, so both are left to a maintainer.
+# the Docker base image changes the runtime, so both are left to a maintainer. So are the actions
+# that only release.yml uses: no check of a pull request runs them.
 #
 # On `pull_request` GitHub runs this file as the pull request changes it, so a new version of an
 # action below would get the private key before anyone has merged it. A pull request that changes
@@ -50,9 +51,13 @@ jobs:
       - name: Create an installation token
         id: token
         # claude-code-action can read a long-lived token, so a maintainer merges its updates.
+        # `dependency-names` lists every dependency of a grouped pull request, so one match is enough
+        # (https://github.com/dependabot/fetch-metadata/blob/v3.1.0/README.md).
         if: >-
           steps.metadata.outputs.package-ecosystem != 'docker' &&
           !contains(steps.metadata.outputs.dependency-names, 'anthropics/claude-code-action') &&
+          !contains(steps.metadata.outputs.dependency-names, 'docker/') &&
+          !contains(steps.metadata.outputs.dependency-names, 'actions/attest') &&
           contains(fromJSON('["version-update:semver-patch","version-update:semver-minor"]'), steps.metadata.outputs.update-type)
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
