@@ -472,9 +472,6 @@ func TestNtfyStaysDown(t *testing.T) {
 }
 
 func TestAnswerIsLost(t *testing.T) {
-	// The relay repeats the request without asking ntfy whether it has the message, so ntfy stores
-	// it twice under one sequence ID. Remove this line when the relay asks first.
-	t.Skip("known fault: a message whose answer is lost is stored twice")
 	b := start(t, token, func(attempt int) reaction {
 		if attempt == 1 {
 			return disconnect

@@ -79,8 +79,11 @@ updates:
   # Dependabot does not update the Go version in go.mod
   # (https://github.com/dependabot/dependabot-core/issues/13520). A golang image update also needs
   # the `go` line in go.mod and tools/go.mod, so that CI tests with the compiler of the image.
+  # /test/image holds the ntfy server that the image tests use.
   - package-ecosystem: docker
-    directory: /
+    directories:
+      - /
+      - /test/image
     schedule:
       interval: daily
       time: "09:00"
