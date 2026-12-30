@@ -1,6 +1,7 @@
 package event
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -32,14 +33,13 @@ func ParseOCI(body []byte) OCI {
 // ntfy accepts [-_A-Za-z0-9]{1,64}, so the identity is hashed.
 func (n OCI) SequenceID() string {
 	identity := ""
-	if id := n.payload.str("eventID"); id != "" {
+	// Most of Oracle's event examples spell it eventID, some eventId
+	// (https://docs.oracle.com/en-us/iaas/Content/Events/Reference/eventsproducers.htm).
+	if id := cmp.Or(n.payload.str("eventID"), n.payload.str("eventId")); id != "" {
 		identity = "event|" + id
 	} else {
 		// Oracle's message examples spell it dedupeKey, its parameter reference dedupekey.
-		key := n.payload.str("dedupeKey")
-		if key == "" {
-			key = n.payload.str("dedupekey")
-		}
+		key := cmp.Or(n.payload.str("dedupeKey"), n.payload.str("dedupekey"))
 		millis := n.payload.str("timestampEpochMillis")
 		if number, ok := n.payload["timestampEpochMillis"].(json.Number); ok && !strings.ContainsAny(number.String(), ".eE") {
 			millis = number.String()

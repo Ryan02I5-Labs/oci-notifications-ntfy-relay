@@ -42,7 +42,7 @@ func (f Formatter) FromHCP(body []byte) (Message, error) {
 	notCreated := details.str("run_create_error_message")
 	rank := hcpLevel(strings.ToLower(status), strings.ToLower(trigger))
 	if notCreated != "" {
-		rank = failed
+		rank = warning
 	}
 	word := ""
 	reason = cmp.Or(reason, status)
@@ -97,7 +97,7 @@ func hcpLevel(status, trigger string) level {
 		return info
 	case either("error"), either("fail"):
 		// "fail" is in policy_soft_failed, assessment:failed and assessment:check_failure.
-		return failed
+		return warning
 	case either("attention"):
 		return waiting
 	case status == "applied", status == "planned_and_finished", status == "completed",

@@ -50,16 +50,17 @@ func (f Formatter) ociEvent(payload object) Message {
 // (https://docs.oracle.com/en-us/iaas/Content/Events/Reference/eventsproducers.htm).
 func eventLevel(kind string) level {
 	switch kind {
+	case "computeapi.instancefailed":
+		return failure
 	case "aiservicespeech.failedtranscriptionjob",
 		"budgets.createtriggeredalert",
-		"computeapi.instancefailed",
 		"computeapi.instancepreemptionaction",
 		"computeapi.schedulemaintenance":
 		return warning
 	}
 	// https://docs.oracle.com/en-us/iaas/base-database/doc/database-service-events.html
 	if strings.HasPrefix(kind, "databaseservice.") && strings.HasSuffix(kind, ".critical") {
-		return warning
+		return failure
 	}
 	return notice
 }
