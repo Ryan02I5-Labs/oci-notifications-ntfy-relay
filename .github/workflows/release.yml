@@ -156,6 +156,12 @@ jobs:
           docker tag "${IMAGE}@${DIGEST}" go-function
           docker build --file test/image/ntfy.Dockerfile --tag ntfy-server test/image
 
+      - name: Check that the image has CA certificates
+        # The test below replaces them with its own.
+        run: |
+          container="$(docker create go-function)"
+          docker cp --follow-link "${container}:/etc/ssl/certs/ca-certificates.crt" - | tar --extract --to-stdout | grep --count 'BEGIN CERTIFICATE'
+
       - name: Test
         # The test stands in for HTTPS services, so it needs port 443 without being root
         # (https://docs.kernel.org/networking/ip-sysctl.html).
