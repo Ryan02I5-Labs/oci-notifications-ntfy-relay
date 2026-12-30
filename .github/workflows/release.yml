@@ -1,9 +1,9 @@
 name: Release
 
 # Publishing a GitHub Release (tag vX.Y.Z) builds the function image for
-# linux/amd64 and linux/arm64, pushes it to GHCR, runs the pushed digest on a
-# native runner for each architecture and only then attests its build
-# provenance, so an attested release has been run on both architectures.
+# linux/amd64 and linux/arm64, pushes it to GHCR without a tag, runs the pushed
+# digest on a native runner for each architecture, attests its build provenance
+# and only then tags it, so a tagged release has been run on both architectures.
 # Follows GitHub's "Publishing Docker images" and "Using artifact
 # attestations" guides.
 
@@ -36,7 +36,7 @@ jobs:
       contents: read
 
   publish:
-    name: Publish image to GHCR
+    name: Push image to GHCR by digest
     needs: test
     # The `release` environment requires a maintainer's approval and only accepts
     # `v*` tags, so publishing waits for an explicit go
@@ -49,6 +49,7 @@ jobs:
       packages: write
     outputs:
       digest: ${{ steps.push.outputs.digest }}
+      tags: ${{ steps.meta.outputs.tags }}
     steps:
       - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -76,16 +77,22 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+        env:
+          # GHCR reads the description of a multi-architecture image from its index
+          # (https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#adding-a-description-to-multi-arch-images).
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
 
-      - name: Build and push
+      - name: Build and push by digest
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          # `push-by-digest` pushes the image without a tag
+          # (https://docs.docker.com/build/exporters/image-registry/).
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
           provenance: mode=max
           sbom: true
 
@@ -148,3 +155,39 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ needs.publish.outputs.digest }}
           push-to-registry: true
+
+  tag:
+    name: Tag the verified image
+    needs:
+      - publish
+      - attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # With one index as the source and no annotations, `imagetools create` pushes
+      # the same bytes, so the digest stays the one that was verified
+      # (https://github.com/docker/buildx/blob/v0.39.1/util/imagetools/create.go).
+      - name: Tag the digest and check what each tag points to
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          TAGS: ${{ needs.publish.outputs.tags }}
+        run: |
+          mapfile -t tags <<< "$TAGS"
+          docker buildx imagetools create "${tags[@]/#/--tag=}" "${IMAGE}@${DIGEST}"
+          for tag in "${tags[@]}"; do
+            actual="$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')"
+            echo "${tag} ${actual}"
+            if [[ "$actual" != "$DIGEST" ]]; then
+              echo "::error::${tag} points to ${actual}, not to the verified ${DIGEST}"
+              exit 1
+            fi
+          done
