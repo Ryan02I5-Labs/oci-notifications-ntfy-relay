@@ -25,7 +25,7 @@ type call struct {
 }
 
 // server answers one reply per request, and the last one again after that. A status of 0
-// is a connection error.
+// is a connection error. After the first request, a search finds nothing and uses no reply.
 type server struct {
 	replies []http.Response
 	calls   []call
@@ -33,6 +33,9 @@ type server struct {
 }
 
 func (s *server) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.Method == http.MethodGet && len(s.calls) > 0 {
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: request}, nil
+	}
 	got := call{method: request.Method, url: request.URL.String(), token: request.Header.Get("Authorization")}
 	if content, err := io.ReadAll(request.Body); err != nil {
 		return nil, err
@@ -53,11 +56,13 @@ func (s *server) RoundTrip(request *http.Request) (*http.Response, error) {
 	return &reply, nil
 }
 
-// silentServer accepts requests but never answers.
-type silentServer struct{ calls int }
+// silentServer accepts requests but never answers. It counts the messages.
+type silentServer struct{ messages int }
 
 func (s *silentServer) RoundTrip(request *http.Request) (*http.Response, error) {
-	s.calls++
+	if request.Method == http.MethodPost {
+		s.messages++
+	}
 	<-request.Context().Done()
 	return nil, request.Context().Err()
 }
@@ -272,8 +277,8 @@ func TestPublishUsesAShortDeadline(t *testing.T) {
 		client := statuses(200).client()
 		silent := &silentServer{}
 		client.Transport = silent
-		if err := client.Publish(ctx, message, "oci-1"); err == nil || silent.calls != 2 {
-			t.Errorf("Publish() = %v after %d attempts, want an error after 2", err, silent.calls)
+		if err := client.Publish(ctx, message, "oci-1"); err == nil || silent.messages != 2 {
+			t.Errorf("Publish() = %v after %d attempts, want an error after 2", err, silent.messages)
 		}
 	})
 }
