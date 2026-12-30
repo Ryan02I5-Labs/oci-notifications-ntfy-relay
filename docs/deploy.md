@@ -32,7 +32,8 @@ On ntfy.sh you cannot add users to the server. Sign up for a separate account th
 relay uses, and create the token in the web app's
 [Account section](https://docs.ntfy.sh/publish/#access-tokens). If you reserve the topic,
 reserve it with that account; if others cannot read it then, sign in with the same account on
-your phone. Without a reservation, anyone who knows the topic can read it, so choose a
+your phone. Without a reservation, anyone who knows the topic can read it, publish false alarms
+and [delete](https://docs.ntfy.sh/publish/#deleting-notifications) notifications, so choose a
 [name that cannot be guessed](https://docs.ntfy.sh/publish/#picking-a-topic).
 
 ## Get the image into Container Registry
@@ -114,13 +115,18 @@ All keys are in [Configuration](../README.md#configuration).
 While ntfy is unavailable, the relay tries again until shortly before the function's timeout.
 A longer timeout therefore gets a message through a longer outage. OCI Functions has
 [two timeouts](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionscustomizing.htm):
-one for synchronous invocations, 300 seconds at most, and one for detached invocations. While the
-second is not set, the first applies to
-[both](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsinvokingfunctions.htm),
-so one value is enough:
+
+- The **synchronous** timeout, 300 seconds at most, applies to requests through API Gateway.
+- The **detached** timeout,
+  [3600 seconds](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsinvokingfunctions.htm)
+  at most, applies to messages from OCI Notifications, which used detached invocations in tests
+  in December 2026. While it is not set, the synchronous one applies.
+
+Set the detached timeout to the longest outage of ntfy that the relay should bridge, for example
+15 minutes:
 
 ```bash
-oci fn function update --function-id <function-ocid> --timeout-in-seconds 120
+oci fn function update --function-id <function-ocid> --detached-mode-timeout-in-seconds 900
 ```
 
 An invocation that waits for ntfy uses GB-seconds for all of that time.
@@ -318,3 +324,27 @@ The query counts data points because in tests in December 2026 the value of one 
 invocation was sometimes 0. The alarm also fires for errors of OCI Functions itself, such as a
 `503` when it is busy, after which OCI Notifications can still deliver the message. The
 dimensions `ErrorCode` and `ErrorMessage` tell them apart.
+
+A [failure destination](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsinvokingfunctions.htm)
+of the function can report failed detached invocations too. Its record has the IDs and the error
+of the invocation, but not the message, so it cannot be used to send the message again.
+
+### Rejected requests
+
+A request that the relay answers with `401` is not an error of the function, and one that API
+Gateway denies does not reach it, so the alarm above sees neither. If you use HCP Terraform, add
+an alarm on the gateway's
+[`HttpResponses`](https://docs.oracle.com/en-us/iaas/Content/APIGateway/Reference/apigatewaymetrics.htm).
+It shows, for example, that the HMAC token in HCP Terraform and the one in Vault differ:
+
+```bash
+oci monitoring alarm create --display-name "ntfy relay rejects requests" --severity WARNING \
+  --compartment-id <gateway-compartment-ocid> \
+  --metric-compartment-id <gateway-compartment-ocid> \
+  --namespace oci_apigateway \
+  --query-text 'HttpResponses[5m]{deploymentId = "<deployment-ocid>", httpStatusCategory =~ "4xx|5xx"}.sum() > 0' \
+  --destinations '["<email-topic-ocid>"]' --is-enabled true
+```
+
+The route is public, so requests from strangers count too. If they cause too many alarms, raise
+the threshold.

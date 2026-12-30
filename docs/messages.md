@@ -13,10 +13,11 @@ Body:   <explanation>
 
 | State | Tag | Priority | Used for |
 |---|---|---|---|
-| `CRITICAL` | `rotating_light` | 5 | Alarms with severity `CRITICAL` or `ERROR`, Cloud Guard risk `CRITICAL`, OSMH exploit attempts. |
-| `WARNING` | `warning` | 4 | Other firing alarms except `INFO`, plain text, Cloud Guard risk `HIGH`, OSMH crashes and failures, [other OCI events](#other-oci-events) that report a problem. |
-| `WARNING` | `warning` | 3 | HCP Terraform: errored runs, failed policies and health assessments, and automatic destroy runs that could not be created. |
-| `RESET` | `information_source` | 3 | An alarm that ended because its metric stopped reporting. |
+| `CRITICAL` | `rotating_light` | 5 | Alarms with severity `CRITICAL`, Cloud Guard risk `CRITICAL`, OSMH exploit attempts. |
+| `ERROR` | `rotating_light` | 4 | Alarms with severity `ERROR`, OSMH crashes and failures, [other OCI events](#other-oci-events) that report a failure. |
+| `HIGH RISK` | `rotating_light` | 4 | Cloud Guard risk `HIGH`. |
+| `WARNING` | `warning` | 3 | Alarms with severity `WARNING` or none, plain text, [other OCI events](#other-oci-events) that need a look, and from HCP Terraform: errored runs, failed policies and health assessments, and automatic destroy runs that could not be created. |
+| `RESET` | `information_source` | 3 | An alarm that ended because its metric stopped reporting. Priority 2 if its severity is `INFO`. |
 | `INFO` | `information_source` | 2 | Alarms with severity `INFO`, other Cloud Guard problems and events, routine OSMH events, canceled HCP Terraform runs, and other HCP Terraform notifications such as `assessment:drifted`. |
 | `INFO` | `information_source` | 3 | Other OCI events, and OSMH event types the relay does not know. |
 | `NEEDS CONFIRMATION` | `hourglass_flowing_sand` | 2 | HCP Terraform runs that wait for a confirmation or a policy override. |
@@ -36,6 +37,10 @@ the body shows every URL.
 ## OCI alarms
 
 - The click link is the alarm's `alarmUrl`. It is also in the body.
+- **Affected resources:** the names come from the alarm's
+  [`dimensions`](https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-format.htm),
+  `resourceDisplayName` or `resourceName`. The message shows at most three, and `metric_streams`
+  when it stands for more than one stream. A metric without these dimensions shows no resource.
 - **Recovery (`FIRING_TO_OK`):** the alarm body is left out, because OCI sends the same
   text that described the problem.
 - **`RESET`:** the body is kept, after a line that says the metric stopped reporting and
@@ -51,9 +56,15 @@ the body shows every URL.
 
 - Prefer triple braces, such as `{{{query}}}`. They turn off HTML escaping, and
   ntfy messages are plain text.
-- To name the affected resource, put a dimension such as `{{{dimensions.resourceDisplayName}}}`
-  in the first line of the alarm body and
+- Keep the title short and put the problem first. Phones cut long titles; Android recommends
+  [at most 30 characters](https://developer.android.com/design/ui/mobile/guides/home-screen/notifications).
+- To name the resource of a metric that has other dimensions, put one of them, such as
+  `{{{dimensions.lbName}}}`, in the first line of the alarm body.
+- To get one message per resource,
   [split notifications per metric stream](https://docs.oracle.com/en-us/iaas/Content/Monitoring/Tasks/split-messages.htm).
+  OCI then sends
+  [at most 60 messages per evaluation](https://docs.oracle.com/en-us/iaas/Content/Monitoring/Concepts/monitoringoverview.htm)
+  to a topic and drops the rest, so keep them grouped if more resources can fail together.
 - Do not put a dimension in the alarm's title (`notification_title` in Terraform). OCI
   counts it as 256 characters, which is over the title's limit.
 
@@ -69,9 +80,11 @@ source: OCI Event · object: example-instance · event: computeapi.terminateinst
 resource_id: <ocid>
 ```
 
-These events report a problem or need action, so they are a `WARNING` with priority 4: a failed
-instance, instance preemption, scheduled maintenance of an instance, a budget alert, a failed
-transcription job, and critical database events.
+Some events have a higher level:
+
+- `ERROR`: a failed instance and critical database events.
+- `WARNING`: preemption and scheduled maintenance of an instance, a budget alert, and a failed
+  transcription job.
 
 ## HCP Terraform
 
@@ -125,7 +138,7 @@ invoke the function twice.
 Following
 [Oracle's guidance](https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationbestpractices.htm),
 the relay identifies an alarm by its `dedupeKey`, `timestampEpochMillis` and `type`, and an
-event by its `eventID`. It publishes a hash of that identity as the ntfy
+event by its `eventID` (or `eventId`). It publishes a hash of that identity as the ntfy
 [sequence ID](https://docs.ntfy.sh/publish/#updating-deleting-notifications).
 
 Before publishing, it reads the topic's cached messages from the last 3 hours and skips the

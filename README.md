@@ -16,22 +16,25 @@ source provides one, a link to open.
 ```json
 {
   "dedupeKey": "example-key",
-  "title": "example | web | CPU high",
+  "title": "CPU high",
   "body": "CPU above 90% for 5 minutes.",
   "type": "OK_TO_FIRING",
   "severity": "CRITICAL",
   "timestamp": "2026-10-30T10:00:00Z",
-  "alarmMetaData": [{ "alarmUrl": "https://cloud.oracle.com/monitoring/alarms/example" }]
+  "alarmMetaData": [{
+    "dimensions": [{ "resourceDisplayName": "web-1" }],
+    "alarmUrl": "https://cloud.oracle.com/monitoring/alarms/example"
+  }]
 }
 ```
 
 **What ntfy receives** (priority 5; tapping it opens the alarm):
 
 ```text
-CRITICAL · example | web | CPU high
+CRITICAL · CPU high
 
 CPU above 90% for 5 minutes.
-source: OCI Alarm · state: OK_TO_FIRING · time: 2026-10-30 10:00:00 UTC
+source: OCI Alarm · state: OK_TO_FIRING · resource: web-1 · time: 2026-10-30 10:00:00 UTC
 alarm_url: https://cloud.oracle.com/monitoring/alarms/example
 ```
 
@@ -41,9 +44,11 @@ OCI Notifications has no ntfy subscription type. Its
 [HTTPS subscription](https://docs.oracle.com/en-us/iaas/Content/Notification/Tasks/create-subscription-https.htm)
 can post to a URL, but an alarm then arrives as OCI's JSON, and ntfy's
 [built-in templates](https://docs.ntfy.sh/publish/#pre-defined-templates) cover
-GitHub, Grafana and Alertmanager only. The relay fills that gap:
+GitHub, Grafana and Alertmanager only. The subscription allows neither query parameters nor
+custom headers, so it cannot select a template either. The relay turns the notification into a
+readable message, and more:
 
-- **Priority follows urgency.** Critical alarms are loud, recoveries are silent.
+- **Priority follows urgency.** Each alarm severity has its own priority; recoveries are silent.
 - **Fewer duplicates.** OCI Notifications delivers at least once; the relay skips
   a message that is already in the ntfy topic.
 - **No secrets in the configuration.** The ntfy topic, the ntfy token and the
@@ -60,7 +65,7 @@ HCP Terraform notification                 -> OCI API Gateway         -> relay -
 
 | Source | What the message shows |
 |---|---|
-| OCI Monitoring alarms | Severity or state, the alarm's title and text, and a link to the alarm. |
+| OCI Monitoring alarms | Severity or state, the alarm's title and text, the affected resources, and a link to the alarm. |
 | OS Management Hub (OSMH) events | The instance, pending and security updates, and whether it needs a reboot. |
 | Cloud Guard problems | Risk level, problem, affected resource and recommendation. |
 | Other OCI events | The event type, the resource and the details that the event has. |
@@ -68,10 +73,10 @@ HCP Terraform notification                 -> OCI API Gateway         -> relay -
 
 | ntfy priority | Used for |
 |---|---|
-| 5 | Critical: `CRITICAL` or `ERROR` alarms, critical Cloud Guard problems, OSMH exploit attempts. |
-| 4 | Warning: other firing alarms except `INFO`, high-risk Cloud Guard problems, OSMH failures, and other OCI events that report a problem. |
-| 3 | Failed HCP Terraform runs, policies and health assessments, an alarm that ended because its metric stopped reporting (`RESET`), other OCI events, and OSMH event types the relay does not know. |
-| 2 (silent) | Recoveries, finished runs, canceled runs, runs waiting for confirmation, routine OSMH events, and informational messages, including HCP Terraform drift. |
+| 5 | `CRITICAL` alarms, critical Cloud Guard problems, OSMH exploit attempts. |
+| 4 | `ERROR` alarms, high-risk Cloud Guard problems, OSMH failures, and other OCI events that report a failure. |
+| 3 | `WARNING` alarms, plain text, failed HCP Terraform runs, policies and health assessments, an alarm that ended because its metric stopped reporting (`RESET`), other OCI events, and OSMH event types the relay does not know. |
+| 2 (silent) | Recoveries, finished runs, canceled runs, runs waiting for confirmation, `INFO` alarms, routine OSMH events, and informational messages, including HCP Terraform drift. |
 
 See [Messages](docs/messages.md) for the layout, duplicate handling and
 how to write alarm texts that read well on a phone.
@@ -83,6 +88,11 @@ how to write alarm texts that read well on a phone.
   [delay or drop](https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm)
   messages above 60 a minute. For alarms that you must not miss, also add an email
   subscription to the same topic. See [Failed deliveries](docs/messages.md#failed-deliveries).
+- **Notifications contain details of your systems**, such as resource names, OCIDs and missing
+  security updates. ntfy.sh [stores messages](https://docs.ntfy.sh/privacy/) for 12 hours by
+  default, and anyone who knows a topic that is not reserved can read it, send false alarms to
+  it and delete messages. For sensitive alarms, use your own ntfy server with
+  [access control](docs/deploy.md#create-the-ntfy-token).
 - **Cost.** Oracle's [price list](https://www.oracle.com/cloud/price-list/) includes
   2 million function invocations and 400,000 GB-seconds per month at no charge
   (December 2026). API Gateway, needed only for HCP Terraform, is billed per call. Other
@@ -198,7 +208,7 @@ against, and how to report a vulnerability privately.
 ## Upgrading
 
 The [upgrade guide](docs/upgrading.md) shows how to update a deployed function and how to
-roll back. Read it before you move from 2.x: version 3.0.0 changes the priority of some
+roll back. Read it before you move from 2.x: version 3.0.0 changes the priority of many
 messages, the logs, and how a failure shows. Version 2.0.0 removed the `/alertmanager` route,
 Cloudflare Access support and three configuration keys.
 

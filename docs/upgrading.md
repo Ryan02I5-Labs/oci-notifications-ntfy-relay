@@ -64,18 +64,25 @@ Check these before you upgrade:
 
 | Notification | 2.x | 3.0.0 |
 |---|---|---|
+| Alarm with severity `ERROR` | `CRITICAL`, priority 5 | `ERROR`, priority 4 |
+| Alarm with severity `WARNING` or none, and plain text | `WARNING`, priority 4 | `WARNING`, priority 3 |
+| Alarm with severity `INFO` that ended with `RESET` | `RESET`, priority 3 | `RESET`, priority 2 |
+| Cloud Guard problem with risk `HIGH` | `WARNING`, priority 4 | `HIGH RISK`, priority 4, tag `rotating_light` |
+| OSMH crash or failure | `WARNING`, priority 4 | `ERROR`, priority 4, tag `rotating_light` |
 | HCP Terraform run that failed | `CRITICAL`, priority 5 | `WARNING`, priority 3 |
 | HCP Terraform run that was canceled, when sent as `run:errored` | `CRITICAL`, priority 5 | `INFO`, priority 2 |
 | HCP Terraform policy that failed (`policy_soft_failed`), health assessment or check that failed | `INFO`, priority 2 | `WARNING`, priority 3 |
 | HCP Terraform automatic destroy run that could not be created | `INFO`, priority 2, without the reason | `WARNING`, priority 3, with the reason |
 | HCP Terraform automatic destroy run that failed | `INFO`, priority 2 | `WARNING`, priority 3 |
 | HCP Terraform automatic destroy run that finished | `INFO`, priority 2 | `COMPLETED`, priority 2, tag `white_check_mark` |
-| OSMH kernel oops, or a management station that is unavailable or unhealthy | `INFO`, priority 3 | `WARNING`, priority 4 |
-| [Other OCI events](messages.md#other-oci-events) | `WARNING · OCI notification`, priority 4, with the raw JSON | `INFO` with the event type and resource, priority 3; `WARNING`, priority 4, when the event reports a problem |
+| OSMH kernel oops, or a management station that is unavailable or unhealthy | `INFO`, priority 3 | `ERROR`, priority 4 |
+| [Other OCI events](messages.md#other-oci-events) | `WARNING · OCI notification`, priority 4, with the raw JSON | `INFO` with the event type and resource, priority 3; `WARNING`, priority 3, or `ERROR`, priority 4, when the event [reports a problem](messages.md#other-oci-events) |
 
 The tag follows the state. If you filter or route by priority or tag, for example in the ntfy
-app, check those rules. Also:
+app, check those rules. If a `WARNING` alarm must stay as loud as before, set its severity in OCI
+to `ERROR`. Also:
 
+- **Alarms name the affected resource** when their metric has its name.
 - **Long texts** lose the end of their longest line, marked with `…`. 2.x cut the end of the
   message, which removed the time and the link.
 - **The click link** is set only for `https://` URLs of ordinary length. The body still shows
