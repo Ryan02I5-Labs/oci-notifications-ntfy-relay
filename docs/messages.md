@@ -39,8 +39,8 @@ the body shows every URL.
 - The click link is the alarm's `alarmUrl`. It is also in the body.
 - **Affected resources:** the names come from the alarm's
   [`dimensions`](https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-format.htm),
-  `resourceDisplayName` or `resourceName`. The message shows at most three, and `metric_streams`
-  when it stands for more than one stream. A metric without these dimensions shows no resource.
+  `resourceDisplayName` or `resourceName`. The first line shows at most three, and `metric_streams`
+  when a grouped message stands for more than one stream. A metric without these dimensions shows no resource.
 - **Recovery (`FIRING_TO_OK`):** the alarm body is left out, because OCI sends the same
   text that described the problem.
 - **`RESET`:** the body is kept, after a line that says the metric stopped reporting and
@@ -57,14 +57,16 @@ the body shows every URL.
 - Prefer triple braces, such as `{{{query}}}`. They turn off HTML escaping, and
   ntfy messages are plain text.
 - Keep the title short and put the problem first. Phones cut long titles; Android recommends
-  [at most 30 characters](https://developer.android.com/design/ui/mobile/guides/home-screen/notifications).
+  [at most 30 characters](https://developer.android.com/design/ui/mobile/guides/home-screen/notifications),
+  and the relay puts the state, such as `CRITICAL · `, in front.
 - To name the resource of a metric that has other dimensions, put one of them, such as
   `{{{dimensions.lbName}}}`, in the first line of the alarm body.
 - To get one message per resource,
   [split notifications per metric stream](https://docs.oracle.com/en-us/iaas/Content/Monitoring/Tasks/split-messages.htm).
   OCI then sends
   [at most 60 messages per evaluation](https://docs.oracle.com/en-us/iaas/Content/Monitoring/Concepts/monitoringoverview.htm)
-  to a topic and drops the rest, so keep them grouped if more resources can fail together.
+  to a topic and drops the rest, so keep them grouped if more resources can fail together. For
+  more than 60 messages a minute Oracle recommends Streaming, which the relay does not read.
 - Do not put a dimension in the alarm's title (`notification_title` in Terraform). OCI
   counts it as 256 characters, which is over the title's limit.
 
@@ -82,9 +84,10 @@ resource_id: <ocid>
 
 Some events have a higher level:
 
-- `ERROR`: a failed instance and critical database events.
-- `WARNING`: preemption and scheduled maintenance of an instance, a budget alert, and a failed
-  transcription job.
+- `ERROR`: a failed instance and critical events of Base Database.
+- `WARNING`: preemption and scheduled maintenance of an instance, a budget alert, a failed
+  transcription job, and critical events of Autonomous Database, which
+  [include recoveries](https://docs.oracle.com/en-us/iaas/autonomous-database-serverless/doc/autonomous-database-events.html).
 
 ## HCP Terraform
 

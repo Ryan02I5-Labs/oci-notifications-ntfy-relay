@@ -22,6 +22,9 @@ published as a new release, and the advisory is disclosed after that release.
   never logged.
 - **Forged alarms are not detected.** The relay does not check who sent a message to the OCI
   topic, so anyone who can publish there can fake an alarm, including its priority and link.
+  Anyone who may write to the ntfy topic can also do that, and remove notifications from phones.
+- **The text of a message comes from its source.** The relay does not check names or links in
+  it, so treat an unexpected link as untrusted.
 - **Replayed HCP Terraform requests are not detected.** A signed request that is sent again is
   published again.
 - **Request floods are not limited by the relay.** Set a

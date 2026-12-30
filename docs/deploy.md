@@ -123,11 +123,16 @@ A longer timeout therefore gets a message through a longer outage. OCI Functions
   in December 2026. While it is not set, the synchronous one applies.
 
 Set the detached timeout to the longest outage of ntfy that the relay should bridge, for example
-15 minutes:
+15 minutes. If you use HCP Terraform, raise the synchronous one too:
 
 ```bash
-oci fn function update --function-id <function-ocid> --detached-mode-timeout-in-seconds 900
+oci fn function update container-function --function-id <function-ocid> \
+  --detached-mode-timeout-in-seconds 900 --timeout-in-seconds 120
 ```
+
+With a long timeout, the [alarm on failures](#monitor-the-relay-itself) comes later too, because a
+call fails only when its time is up. Each message is sent again on its own, so after an outage a
+recovery can arrive before its alarm: go by the time in the message.
 
 An invocation that waits for ntfy uses GB-seconds for all of that time.
 
@@ -287,7 +292,8 @@ token are never logged. `version` in each line is the release that runs.
 | `ntfy answered 401` or `403` | The ntfy token, and whether its user may write to the topic. |
 | `ntfy answered 3xx` | `NTFY_HOST` redirects to another address, or a login proxy is in front of ntfy. Use the name of the ntfy server itself, and let the relay reach it with only the ntfy token. |
 | `the answer does not confirm the message; is NTFY_HOST an ntfy server?` | Something else answers, such as the login page of a proxy. |
-| `gave up retrying` or `stopped retrying` | ntfy was unavailable until the time ran out. The rest of the text is the last failure. A longer [timeout](#timeout) bridges a longer outage. |
+| `gave up retrying` or `stopped retrying` | ntfy was unavailable until the time ran out. The rest of the text is the last failure. A longer [timeout](#timeout) bridges a longer outage. With `429`, a [limit](https://docs.ntfy.sh/publish/#limitations) of the server was reached; on ntfy.sh it is 250 messages a day. |
+| `{"ok":true}`, but an iPhone shows nothing until you open the app | Your own ntfy server needs [`upstream-base-url`](https://docs.ntfy.sh/config/#ios-instant-notifications). |
 | `no secret with the HCP Terraform key is configured` | Set `HCP_TERRAFORM_NOTIFICATION_SECRET_NAME`. |
 | `unexpected HCP Terraform payload` | The signed request is not a JSON object. |
 | `missing or invalid HCP Terraform notification signature` | A request came through API Gateway without a valid signature, and the relay answered `401` with `unauthorized`. For HCP Terraform's own requests, the token there and the one in Vault differ. |
@@ -323,11 +329,13 @@ about it that goes through the relay. So give this alarm another way:
 The query counts data points because in tests in December 2026 the value of one failed detached
 invocation was sometimes 0. The alarm also fires for errors of OCI Functions itself, such as a
 `503` when it is busy, after which OCI Notifications can still deliver the message. The
-dimensions `ErrorCode` and `ErrorMessage` tell them apart.
+dimensions `ErrorCode` and `ErrorMessage` tell them apart. Calls that OCI Functions throttles
+(`429`) have the `responseType` `Throttled` and do not trigger this alarm.
 
 A [failure destination](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsinvokingfunctions.htm)
 of the function can report failed detached invocations too. Its record has the IDs and the error
-of the invocation, but not the message, so it cannot be used to send the message again.
+of the invocation, but not the message, so it cannot be used to send the message again. Never send it to a topic that
+the relay subscribes to: each failure would call the relay again.
 
 ### Rejected requests
 
@@ -346,5 +354,7 @@ oci monitoring alarm create --display-name "ntfy relay rejects requests" --sever
   --destinations '["<email-topic-ocid>"]' --is-enabled true
 ```
 
-The route is public, so requests from strangers count too. If they cause too many alarms, raise
-the threshold.
+The route is public, so requests from strangers count too. If they cause too many alarms, let only
+the `notifications` [IP ranges of HCP Terraform](https://developer.hashicorp.com/terraform/cloud-docs/api-docs/ip-ranges)
+reach the gateway with a
+[network security group](https://docs.oracle.com/en-us/iaas/Content/APIGateway/Tasks/apigatewaycreatinggateway.htm).

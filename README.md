@@ -33,8 +33,9 @@ source provides one, a link to open.
 ```text
 CRITICAL · CPU high
 
+resource: web-1
 CPU above 90% for 5 minutes.
-source: OCI Alarm · state: OK_TO_FIRING · resource: web-1 · time: 2026-10-30 10:00:00 UTC
+source: OCI Alarm · state: OK_TO_FIRING · time: 2026-10-30 10:00:00 UTC
 alarm_url: https://cloud.oracle.com/monitoring/alarms/example
 ```
 
@@ -87,11 +88,12 @@ how to write alarm texts that read well on a phone.
   function's timeout, and OCI Notifications can
   [delay or drop](https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm)
   messages above 60 a minute. For alarms that you must not miss, also add an email
-  subscription to the same topic. See [Failed deliveries](docs/messages.md#failed-deliveries).
+  subscription to the same topic. It helps when ntfy or the relay fails, not in a burst: email
+  gets at most 10 messages a minute. See [Failed deliveries](docs/messages.md#failed-deliveries).
 - **Notifications contain details of your systems**, such as resource names, OCIDs and missing
   security updates. ntfy.sh [stores messages](https://docs.ntfy.sh/privacy/) for 12 hours by
-  default, and anyone who knows a topic that is not reserved can read it, send false alarms to
-  it and delete messages. For sensitive alarms, use your own ntfy server with
+  default and up to 14 days in backups. Anyone who knows a topic that is not reserved can read
+  it, send false alarms to it and remove notifications from phones. For sensitive alarms, use your own ntfy server with
   [access control](docs/deploy.md#create-the-ntfy-token).
 - **Cost.** Oracle's [price list](https://www.oracle.com/cloud/price-list/) includes
   2 million function invocations and 400,000 GB-seconds per month at no charge
@@ -156,7 +158,9 @@ the [Fn CLI](https://github.com/fnproject/cli) with a
 
 5. **Subscribe the function to your topic and send a test message.** First add the ntfy
    topic to the [ntfy app](https://docs.ntfy.sh/subscribe/phone/), with a user that
-   [may read it](docs/deploy.md#create-the-ntfy-token). If you are not an
+   [may read it](docs/deploy.md#create-the-ntfy-token). An iPhone gets instant notifications from
+   your own server only with
+   [`upstream-base-url`](https://docs.ntfy.sh/config/#ios-instant-notifications). If you are not an
    administrator, you need
    [`FN_INVOCATION`](https://docs.oracle.com/en-us/iaas/Content/Notification/Tasks/create-subscription-function.htm)
    on the function, which `use fn-invocation` grants, and access to the topic:

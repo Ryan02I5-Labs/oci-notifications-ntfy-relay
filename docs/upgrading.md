@@ -80,7 +80,9 @@ Check these before you upgrade:
 
 The tag follows the state. If you filter or route by priority or tag, for example in the ntfy
 app, check those rules. If a `WARNING` alarm must stay as loud as before, set its severity in OCI
-to `ERROR`. Also:
+to `ERROR`. Plain text always has priority 3; send it as an
+[alarm message](https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-format.htm) with
+a `severity` to choose another one. Also:
 
 - **Alarms name the affected resource** when their metric has its name.
 - **Long texts** lose the end of their longest line, marked with `…`. 2.x cut the end of the
