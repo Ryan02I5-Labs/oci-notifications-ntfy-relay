@@ -10,7 +10,8 @@ on:
       - internal/ntfy/**
       - .github/workflows/fuzz.yml
   schedule:
-    - cron: "41 7 * * 1"
+    # Twice a week, because GitHub removes a cache that was not used for 7 days.
+    - cron: "41 7 * * 1,4"
       timezone: Asia/Tokyo
 
 permissions: {}
@@ -46,6 +47,17 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+
+      - name: Keep the inputs that reached new code
+        # Go stores them in $GOCACHE/fuzz (https://go.dev/doc/security/fuzz/#glossary), and the next
+        # run starts from them. A cache cannot be changed, so each run saves its own and restores
+        # the newest. Runs on main cannot restore the cache of a pull request
+        # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build/fuzz
+          key: fuzz-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-${{ matrix.target }}-
 
       - name: Fuzz
         env:
