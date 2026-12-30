@@ -2,7 +2,10 @@ package event
 
 import (
 	"cmp"
+	"encoding/json"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -58,6 +61,8 @@ func (f Formatter) alarm(payload object, raw string) Message {
 	meta := f.meta("OCI Alarm",
 		field{"severity", shownSeverity},
 		field{"state", shownState},
+		field{"resource", f.resources(metadata)},
+		field{"metric_streams", metricStreams(metadata)},
 		field{"region", payload.str("region")},
 		field{"time", f.time(payload.str("timestamp"))},
 	)
@@ -104,6 +109,50 @@ func (f Formatter) alarmType(kind string) string {
 	default:
 		return kind
 	}
+}
+
+// resources names the resources that an alarm is about, from the dimensions of its metric
+// streams. It is "" when no dimension holds a name.
+func (f Formatter) resources(metadata object) string {
+	const limit = 3
+	var names []string
+	streams, _ := metadata["dimensions"].([]any)
+	for _, stream := range streams {
+		dimensions, _ := stream.(map[string]any)
+		name := resourceName(dimensions)
+		if name == "" || slices.Contains(names, name) {
+			continue
+		}
+		if len(names) == limit {
+			return f.list(append(names, ellipsis))
+		}
+		names = append(names, name)
+	}
+	return f.list(names)
+}
+
+// resourceName looks for the two dimensions in which OCI's services put a resource's name, such
+// as Compute (https://docs.oracle.com/en-us/iaas/Content/Compute/References/computemetrics.htm)
+// and API Gateway (https://docs.oracle.com/en-us/iaas/Content/APIGateway/Reference/apigatewaymetrics.htm).
+// Oracle's message example spells the first one resourceDisplayname.
+func resourceName(dimensions object) string {
+	for _, wanted := range []string{"resourceDisplayName", "resourceName"} {
+		for _, key := range slices.Sorted(maps.Keys(dimensions)) {
+			if name := dimensions.str(key); name != "" && strings.EqualFold(key, wanted) {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
+// metricStreams returns how many metric streams a message stands for when there are several.
+func metricStreams(metadata object) string {
+	total, _ := metadata["totalMetricsFiring"].(json.Number)
+	if count, err := total.Int64(); err != nil || count < 2 {
+		return ""
+	}
+	return total.String()
 }
 
 // dropUnresolved removes dynamic variables that have no value, with the " | " separators

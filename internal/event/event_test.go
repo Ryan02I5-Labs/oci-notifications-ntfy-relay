@@ -61,6 +61,52 @@ func TestUnusualOCIMessages(t *testing.T) {
 	}
 }
 
+func TestAlarmNamesItsResources(t *testing.T) {
+	english, _ := event.NewFormatter("en", time.UTC)
+	chinese, _ := event.NewFormatter("zh-Hans", time.UTC)
+	for name, test := range map[string]struct {
+		kind, metadata string
+		formatter      event.Formatter
+		want           string
+	}{
+		"one": {
+			"OK_TO_FIRING", `"totalMetricsFiring":1,"dimensions":[{"resourceDisplayName":"web-1","resourceId":"example-id"}]`, english,
+			"CPU high\nsource: OCI Alarm · state: OK_TO_FIRING · resource: web-1",
+		},
+		"recovered": {
+			"FIRING_TO_OK", `"dimensions":[{"resourceDisplayName":"web-1"}]`, english,
+			"source: OCI Alarm · resource: web-1",
+		},
+		"several, with the spelling of Oracle's example": {
+			"OK_TO_FIRING", `"totalMetricsFiring":3,"dimensions":[{"resourceDisplayname":"web-1"},{"resourceDisplayname":"web-1"},{"resourceDisplayname":"web-2"}]`, chinese,
+			"CPU high\n来源：OCI Alarm · 状态：触发中 · 资源：web-1，web-2 · 指标流数量：3",
+		},
+		"more than are shown": {
+			"OK_TO_FIRING", `"totalMetricsFiring":120,"dimensions":[{"resourceName":"a"},{"resourceName":"b"},{"resourceName":"c"},{"resourceName":"d"},{"resourceName":"e"}]`, english,
+			"CPU high\nsource: OCI Alarm · state: OK_TO_FIRING · resource: a, b, c, … · metric_streams: 120",
+		},
+		"display name before name": {
+			"OK_TO_FIRING", `"dimensions":[{"resourceName":"example-name","resourceDisplayName":"example display name"}]`, english,
+			"CPU high\nsource: OCI Alarm · state: OK_TO_FIRING · resource: example display name",
+		},
+		"no name": {
+			"OK_TO_FIRING", `"totalMetricsFiring":"2","dimensions":[{"resourceId":"example-id","resourceName":7},"example",null]`, english,
+			"CPU high\nsource: OCI Alarm · state: OK_TO_FIRING",
+		},
+		"dimensions of another type": {
+			"OK_TO_FIRING", `"totalMetricsFiring":1.5,"dimensions":{"resourceName":"example"}`, english,
+			"CPU high\nsource: OCI Alarm · state: OK_TO_FIRING",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := `{"title":"example","body":"CPU high","type":"` + test.kind + `","alarmMetaData":[{` + test.metadata + `}]}`
+			if got := test.formatter.FromOCI(event.ParseOCI([]byte(body)), nil).Text; got != test.want {
+				t.Errorf("got  %q\nwant %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestLongTextKeepsTheOtherLines(t *testing.T) {
 	formatter, _ := event.NewFormatter("en", time.UTC)
 	const link = "\nalarm_url: https://cloud.oracle.com/alarm"
@@ -346,6 +392,13 @@ func TestDifferentMessagesHaveDifferentSequenceIDs(t *testing.T) {
 			t.Errorf("%s and %s have the same sequence ID", other, body)
 		}
 		seen[id] = body
+	}
+}
+
+func TestBothSpellingsOfAnEventIDAreOneIdentity(t *testing.T) {
+	want := event.ParseOCI([]byte(`{"eventID":"example"}`)).SequenceID()
+	if got := event.ParseOCI([]byte(`{"eventId":"example"}`)).SequenceID(); got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
