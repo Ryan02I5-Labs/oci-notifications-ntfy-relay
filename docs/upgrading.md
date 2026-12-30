@@ -1,5 +1,44 @@
 # Upgrading
 
+## Update a deployed function
+
+1. Read the [release notes](https://github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/releases)
+   of every version in between, and the section below when you move from 1.x.
+2. Copy the new image to OCIR under its own tag, as in
+   [Verify the release image](deploy.md#verify-the-release-image). Keep the old tag for a
+   rollback.
+3. Point the function at the new tag. Its configuration, OCID and subscriptions stay the same:
+
+   ```bash
+   APP=<app-name>
+   FN=oci-notifications-ntfy-relay
+   fn update function "$APP" "$FN" \
+     --image <region-key>.ocir.io/<namespace>/<repository>:<new-tag> \
+     --annotation oracle.com/oci/imageDigest='""'
+   fn inspect function "$APP" "$FN"
+   ```
+
+   OCI Functions
+   [records the image's digest](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsupdatingfunctions-about.htm)
+   and pulls that version. The empty annotation makes it look up the digest of the tag you
+   name. Check that `image` and `oracle.com/oci/imageDigest` in the output are those of the
+   new image. The
+   [Console and the OCI CLI](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsupdatingfunctions.htm)
+   can change the image too.
+4. Send a test message and check that it arrives:
+
+   ```bash
+   oci ons message publish --topic-id <topic-ocid> --body "Hello from OCI"
+   ```
+
+   If it does not, see [Troubleshooting](deploy.md#troubleshooting).
+
+### Roll back
+
+Run the same `fn update function` command with the old tag, then send a test message again.
+This changes only the image: if you changed configuration keys or policies for the new
+version, restore those as well.
+
 ## From 1.x to 2.0.0
 
 Version 2.0.0 removes inputs and options that 1.x accepted.
