@@ -46,6 +46,8 @@ const (
 	// lastAttempt is the least time that is worth another attempt. A search before the attempt
 	// leaves this much.
 	lastAttempt = 5 * time.Second
+	// lastSearch is what an attempt leaves of the time for a search after it.
+	lastSearch  = 2 * time.Second
 	firstWait   = 2 * time.Second
 	longestWait = time.Minute
 )
@@ -77,6 +79,9 @@ func healthChecked(base *http.Transport) *http.Transport {
 // errRequest means that no request can be made from the settings.
 var errRequest = errors.New("invalid ntfy host")
 
+// errSearch means that the search did not get all messages, so a missing message proves nothing.
+var errSearch = errors.New("the answer to the search is incomplete or not from ntfy")
+
 // errAnswer means that something other than ntfy answered, for example a proxy with a page of its own.
 var errAnswer = errors.New("the answer does not confirm the message; is NTFY_HOST an ntfy server?")
 
@@ -98,7 +103,9 @@ func (e *StatusError) Error() string {
 }
 
 // Published reports whether the topic's cache holds a message with this sequence ID
-// (https://docs.ntfy.sh/subscribe/api/#poll-for-messages).
+// (https://docs.ntfy.sh/subscribe/api/#poll-for-messages). ntfy sends the oldest message first. When
+// the visitor's bandwidth is used up on the way, an error follows in place of the newer messages
+// (https://github.com/binwiederhier/ntfy/blob/v2.40.0/server/server.go#L1754-L1761).
 func (c *Client) Published(ctx context.Context, sequenceID string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
@@ -108,6 +115,7 @@ func (c *Client) Published(ctx context.Context, sequenceID string) (bool, error)
 	}
 	defer func() { _ = response.Body.Close() }()
 
+	complete := true
 	lines := bufio.NewReader(response.Body)
 	for {
 		line, err := lines.ReadBytes('\n')
@@ -115,8 +123,13 @@ func (c *Client) Published(ctx context.Context, sequenceID string) (bool, error)
 			Event      string `json:"event"`
 			SequenceID string `json:"sequence_id"`
 		}
-		if json.Unmarshal(line, &message) == nil && message.Event == "message" && message.SequenceID == sequenceID {
+		if len(bytes.TrimSpace(line)) > 0 && (json.Unmarshal(line, &message) != nil || message.Event == "") {
+			complete = false
+		} else if message.Event == "message" && message.SequenceID == sequenceID {
 			return true, nil
+		}
+		if errors.Is(err, io.EOF) && !complete {
+			return false, errSearch
 		}
 		if errors.Is(err, io.EOF) {
 			return false, nil
@@ -208,7 +221,12 @@ func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID 
 }
 
 func (c *Client) publishOnce(ctx context.Context, body []byte) error {
-	ctx, cancel := context.WithTimeout(ctx, publishTimeout)
+	timeout := publishTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		left := time.Until(deadline)
+		timeout = min(timeout, max(left-lastSearch, left/2))
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	response, err := c.do(ctx, http.MethodPost, "/", body)
 	if err != nil {
