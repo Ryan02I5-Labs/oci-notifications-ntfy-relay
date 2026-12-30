@@ -73,7 +73,7 @@ func (f Formatter) alarm(payload object, raw string) Message {
 		// problem as present. The title says what recovered.
 		lines = []string{meta}
 	case summary == "":
-		lines = []string{meta, firstRunes(raw, maxRaw)}
+		lines = []string{meta, raw}
 	case reset:
 		lines = []string{f.t(resetExplanation), summary, meta}
 	default:

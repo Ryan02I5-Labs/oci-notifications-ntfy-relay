@@ -38,7 +38,6 @@ var translations = map[string]map[string]string{
 		// OCI Alarm: message types, and the line in front of the text of an alarm that ended
 		"OK_TO_FIRING": "触发中",
 		"REPEAT":       "触发中（重复提醒）",
-		"FIRING_TO_OK": "已恢复",
 		"The metric stopped reporting, so the alarm ended without a confirmed recovery. Check that the resource is healthy. Its text from when it fired:": "指标不再上报，告警自动结束，不代表问题已解决。请确认资源是否正常。以下是触发时的内容：",
 		"alarm_url": "查看告警",
 		// OCI OS Management Hub

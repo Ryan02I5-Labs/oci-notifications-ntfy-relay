@@ -66,7 +66,7 @@ func (f Formatter) FromHCP(body []byte) (Message, error) {
 	}
 	lines = append(lines, f.meta("HCP Terraform", field{"status", status}, field{"trigger", trigger}))
 	if message == "" {
-		lines = append(lines, firstRunes(raw, maxRaw))
+		lines = append(lines, raw)
 	}
 	url := payload.str("run_url")
 	lines = append(lines, f.details(field{"organization", organization}, field{"run_id", payload.str("run_id")}, field{"run_url", url})...)
