@@ -7,9 +7,11 @@ on:
   pull_request:
     paths:
       - internal/event/**
+      - internal/ntfy/**
       - .github/workflows/fuzz.yml
   schedule:
-    - cron: "41 7 * * 1"
+    # Twice a week, because GitHub removes a cache that was not used for 7 days.
+    - cron: "41 7 * * 1,4"
       timezone: Asia/Tokyo
 
 permissions: {}
@@ -28,9 +30,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target:
-          - FuzzFromOCI
-          - FuzzFromHCP
+        include:
+          - target: FuzzFromOCI
+            package: internal/event
+          - target: FuzzFromHCP
+            package: internal/event
+          - target: FuzzPublishCutsTheText
+            package: internal/ntfy
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,16 +48,28 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Keep the inputs that reached new code
+        # Go stores them in $GOCACHE/fuzz (https://go.dev/doc/security/fuzz/#glossary), and the next
+        # run starts from them. A cache cannot be changed, so each run saves its own and restores
+        # the newest. Runs on main cannot restore the cache of a pull request
+        # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build/fuzz
+          key: fuzz-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-${{ matrix.target }}-
+
       - name: Fuzz
         env:
           TARGET: ${{ matrix.target }}
+          PACKAGE: ${{ matrix.package }}
         # A failure prints the command that runs the input again, once the file from the artifact is
-        # in internal/event/testdata/fuzz/.
-        run: go test ./internal/event -run '^$' -fuzz "^${TARGET}\$" -fuzztime 3m -fuzzminimizetime 10x
+        # in testdata/fuzz/ of the package.
+        run: go test "./${PACKAGE}" -run '^$' -fuzz "^${TARGET}\$" -fuzztime 3m -fuzzminimizetime 10x
 
       - name: Keep the failing input
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
-          path: internal/event/testdata/fuzz/
+          path: ${{ matrix.package }}/testdata/fuzz/

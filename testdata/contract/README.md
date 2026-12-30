@@ -14,6 +14,17 @@ ntfy and the result. `test_contract.py` runs them against `func.py`, and
 | `osmh` | The same for calls to the OS Management Hub API, with paths below its version prefix. |
 | `result` | `ok`, `unauthorized` or `failed`. |
 
+A `reply` has a `status` and either no body, one object in `json`, or one object
+per line in `messages`.
+
+The Go test differs from the listed calls in two ways:
+
+- The relay adds a random `sequence_id` to a message that has none. Where a case
+  lists no `sequence_id`, the test checks that there is one and leaves it out of
+  the comparison.
+- The relay needs ntfy's confirmation. Where the reply to a message is a 200
+  without a body, the test answers with a published message.
+
 The secrets are `example-topic`, `example-token` and `example-hcp-key`. The
 runner also checks that calls carry the token and that no secret is logged.
 
