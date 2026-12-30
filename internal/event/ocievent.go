@@ -55,7 +55,10 @@ func eventLevel(kind string) level {
 	case "aiservicespeech.failedtranscriptionjob",
 		"budgets.createtriggeredalert",
 		"computeapi.instancepreemptionaction",
-		"computeapi.schedulemaintenance":
+		"computeapi.schedulemaintenance",
+		// Also sent when the database is up again
+		// (https://docs.oracle.com/en-us/iaas/autonomous-database-serverless/doc/autonomous-database-events.html).
+		"databaseservice.autonomous.database.critical":
 		return warning
 	}
 	// https://docs.oracle.com/en-us/iaas/base-database/doc/database-service-events.html

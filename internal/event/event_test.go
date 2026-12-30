@@ -71,23 +71,27 @@ func TestAlarmNamesItsResources(t *testing.T) {
 	}{
 		"one": {
 			"OK_TO_FIRING", `"totalMetricsFiring":1,"dimensions":[{"resourceDisplayName":"web-1","resourceId":"example-id"}]`, english,
-			"CPU high\nsource: OCI Alarm · state: OK_TO_FIRING · resource: web-1",
+			"resource: web-1\nCPU high\nsource: OCI Alarm · state: OK_TO_FIRING",
 		},
 		"recovered": {
 			"FIRING_TO_OK", `"dimensions":[{"resourceDisplayName":"web-1"}]`, english,
-			"source: OCI Alarm · resource: web-1",
+			"resource: web-1\nsource: OCI Alarm",
 		},
 		"several, with the spelling of Oracle's example": {
 			"OK_TO_FIRING", `"totalMetricsFiring":3,"dimensions":[{"resourceDisplayname":"web-1"},{"resourceDisplayname":"web-1"},{"resourceDisplayname":"web-2"}]`, chinese,
-			"CPU high\n来源：OCI Alarm · 状态：触发中 · 资源：web-1，web-2 · 指标流数量：3",
+			"资源：web-1，web-2\nCPU high\n来源：OCI Alarm · 状态：触发中 · 指标流数量：3",
 		},
 		"more than are shown": {
 			"OK_TO_FIRING", `"totalMetricsFiring":120,"dimensions":[{"resourceName":"a"},{"resourceName":"b"},{"resourceName":"c"},{"resourceName":"d"},{"resourceName":"e"}]`, english,
-			"CPU high\nsource: OCI Alarm · state: OK_TO_FIRING · resource: a, b, c, … · metric_streams: 120",
+			"resource: a, b, c, …\nCPU high\nsource: OCI Alarm · state: OK_TO_FIRING · metric_streams: 120",
+		},
+		"split message that counts all metric streams": {
+			"OK_TO_FIRING", `"notificationType":"Split messages per metric stream","totalMetricsFiring":4,"dimensions":[{"resourceDisplayName":"web-1"}]`, english,
+			"resource: web-1\nCPU high\nsource: OCI Alarm · state: OK_TO_FIRING",
 		},
 		"display name before name": {
 			"OK_TO_FIRING", `"dimensions":[{"resourceName":"example-name","resourceDisplayName":"example display name"}]`, english,
-			"CPU high\nsource: OCI Alarm · state: OK_TO_FIRING · resource: example display name",
+			"resource: example display name\nCPU high\nsource: OCI Alarm · state: OK_TO_FIRING",
 		},
 		"no name": {
 			"OK_TO_FIRING", `"totalMetricsFiring":"2","dimensions":[{"resourceId":"example-id","resourceName":7},"example",null]`, english,
@@ -302,6 +306,7 @@ func TestOCIEventLevels(t *testing.T) {
 		"computeapi.instancefailed":                      4,
 		"computeapi.instancepreemptionaction":            3,
 		"computeapi.schedulemaintenance":                 3,
+		"databaseservice.autonomous.database.critical":   3,
 		"databaseservice.dbnode.critical":                4,
 		"disasterrecovery.createfailoverdrplanexecution": 3,
 	} {
