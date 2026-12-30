@@ -43,7 +43,8 @@ type Relay struct {
 	TopicSecret, TokenSecret, HCPKeySecret string
 	// Transport reaches ntfy; see ntfy.Client for its default.
 	Transport http.RoundTripper
-	Log       *slog.Logger
+	// Log is required.
+	Log *slog.Logger
 }
 
 // FromOCI publishes a message that OCI Notifications delivered. It skips a message that the
