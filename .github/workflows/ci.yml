@@ -5,10 +5,13 @@ on:
   # GitHub's merge queue runs the required checks on its temporary branch
   # (https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue).
   merge_group:
+  # The queue has already tested the commit that it pushes to main, so `smoke` and `image` skip
+  # that push. The Go jobs run again because other branches can restore only the caches of main
+  # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
   push:
     branches:
       - main
-  # The release workflow runs the same checks on the release tag.
+  # The release workflow runs the same checks on the release tag, which `github.ref` then names.
   workflow_call:
 
 permissions: {}
@@ -29,6 +32,7 @@ jobs:
     # platform (no QEMU). Oracle makes verifying both architectures the image
     # owner's job ("Specifying the Compute Architecture on Which to Run Functions").
     name: Smoke test image (${{ matrix.platform }})
+    if: github.ref != 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
@@ -50,31 +54,10 @@ jobs:
       - name: Build and test the image
         run: docker build --target test .
 
-      - name: Build the Go image
-        run: docker build --file go.Dockerfile --tag go-function .
-
-      - name: Call the Go image
-        # As OCI Functions does: over a Unix socket, without privileges, and with only /tmp
-        # writable. Without configuration the function must log that and close the
-        # connection, for which curl exits with 52.
-        run: |
-          mkdir --mode=777 "${RUNNER_TEMP}/iofs"
-          docker run --detach --name go-function --read-only --tmpfs /tmp --cap-drop ALL \
-            --security-opt no-new-privileges --network none --volume "${RUNNER_TEMP}/iofs:/iofs" \
-            --env FN_FORMAT=http-stream --env FN_LISTENER=unix:/iofs/fn.sock go-function
-          timeout 5 sh -c 'until [ -S "$0" ]; do sleep 0.1; done' "${RUNNER_TEMP}/iofs/fn.sock" || true
-          code=0
-          curl --silent --show-error --max-time 10 --unix-socket "${RUNNER_TEMP}/iofs/fn.sock" --data '{}' http://localhost/call || code=$?
-          docker logs go-function 2>&1 | tee "${RUNNER_TEMP}/go-function.log"
-          [ "${code}" = 52 ]
-          grep --quiet 'missing configuration: OCI_VAULT_ID' "${RUNNER_TEMP}/go-function.log"
-
-      - name: Check that the Go image has CA certificates
-        run: docker cp --follow-link go-function:/etc/ssl/certs/ca-certificates.crt - | tar --extract --to-stdout | grep --count 'BEGIN CERTIFICATE'
-
   image:
     # Calls the Go image with a real ntfy server behind it; test/image describes the setup.
     name: Test the Go image with ntfy (${{ matrix.platform }})
+    if: github.ref != 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
@@ -104,6 +87,12 @@ jobs:
         run: |
           docker build --file go.Dockerfile --build-arg VERSION --tag go-function .
           docker build --file test/image/ntfy.Dockerfile --tag ntfy-server test/image
+
+      - name: Check that the Go image has CA certificates
+        # The test below replaces them with its own.
+        run: |
+          container="$(docker create go-function)"
+          docker cp --follow-link "${container}:/etc/ssl/certs/ca-certificates.crt" - | tar --extract --to-stdout | grep --count 'BEGIN CERTIFICATE'
 
       - name: Test
         # The test stands in for HTTPS services, so it needs port 443 without being root
@@ -157,14 +146,14 @@ jobs:
           go -C tools mod tidy -diff
 
       - name: Test
-        run: go test -race -shuffle=on -coverprofile="${RUNNER_TEMP}/coverage.out" ./... | tee "${RUNNER_TEMP}/test.log"
+        # -coverpkg also counts the code that a test runs in other packages.
+        run: go test -race -shuffle=on -coverpkg=./... -coverprofile="${RUNNER_TEMP}/coverage.out" ./...
 
       - name: Summarize the coverage
         run: |
           {
             echo '### Go test coverage'
             echo '```'
-            grep 'coverage:' "${RUNNER_TEMP}/test.log"
             go tool cover -func="${RUNNER_TEMP}/coverage.out" | tail -n 1
             echo '```'
           } >> "${GITHUB_STEP_SUMMARY}"

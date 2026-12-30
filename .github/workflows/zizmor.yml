@@ -4,10 +4,8 @@ name: zizmor
 
 on:
   pull_request:
+  # The merge queue tests the commit that it then pushes to main, so there is no run for the push.
   merge_group:
-  push:
-    branches:
-      - main
 
 permissions: {}
 
@@ -34,6 +32,8 @@ jobs:
           version: v2026.12.18
           sha256: a893a2fe6f59886986587b6aaa982cd0d7f978eba68b30a5e0959ad564183438
           install_args: zizmor
+          # Other branches can restore only the caches of main, where this does not run.
+          cache: false
 
       - name: Audit workflows
         run: zizmor --format=github .
