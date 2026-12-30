@@ -302,6 +302,7 @@ func TestOCIEventLevels(t *testing.T) {
 		"computeapi.instancefailed":                      4,
 		"computeapi.instancepreemptionaction":            3,
 		"computeapi.schedulemaintenance":                 3,
+		"databaseservice.autonomous.database.critical":   3,
 		"databaseservice.dbnode.critical":                4,
 		"disasterrecovery.createfailoverdrplanexecution": 3,
 	} {
