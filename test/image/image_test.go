@@ -5,8 +5,8 @@
 // it publish to a real ntfy server. In between is a TLS proxy that can make ntfy fail. The proxy
 // also stands in for OCI Vault.
 //
-// It needs Docker with the images go-function and ntfy-server, and has to listen on port 443.
-// CONTRIBUTING.md has the commands.
+// It needs Linux, where the host itself has the address of Docker's default bridge, the images
+// go-function and ntfy-server, and port 443 on that address. CONTRIBUTING.md has the commands.
 //
 // The tests do not cover:
 //   - the signature of a request to OCI: the vault here only looks for the function's identity in it;
@@ -216,10 +216,15 @@ func (b *bench) startProxy(folder string) {
 	}
 
 	b.proxy = httputil.NewSingleHostReverseProxy(b.ntfy)
-	// The relay always calls OCI Vault on the default port. The container reaches the host through
-	// Docker's bridge, not through the loopback interface, so this listens on all interfaces. It
-	// serves only invented values.
-	listener, err := net.Listen("tcp", ":443")
+	// The relay always calls OCI Vault on the default port. The container reaches the host at the
+	// address of Docker's default bridge
+	// (https://docs.docker.com/reference/cli/docker/container/run/#add-host). Some of GitHub's Arm
+	// runners have a proxy of their own on 127.0.0.2:443, so this does not listen on all addresses.
+	address, _ := b.docker("network", "inspect", "--format", "{{(index .IPAM.Config 0).Gateway}}", "bridge")
+	if address == "" {
+		b.t.Fatal("Docker's default bridge has no address")
+	}
+	listener, err := net.Listen("tcp", net.JoinHostPort(address, "443"))
 	if err != nil {
 		b.t.Fatal(err)
 	}

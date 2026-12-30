@@ -34,7 +34,8 @@ const (
 	maxBody = 2*4096 - 1
 	// maxClick is the longest URL in JSON that is sent. It leaves room in maxBody for a title and a text.
 	maxClick = 2048
-	// maxAnswer is more than ntfy's answer to a message, which repeats the message.
+	// maxAnswer is more than ntfy's answer to a message, which repeats the message. It also limits
+	// one message in the answer to a search.
 	maxAnswer = 64 * 1024
 	// searchWindow covers the two hours for which OCI Notifications retries by default
 	// (https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm).
@@ -105,7 +106,9 @@ func (e *StatusError) Error() string {
 // Published reports whether the topic's cache holds a message with this sequence ID
 // (https://docs.ntfy.sh/subscribe/api/#poll-for-messages). ntfy sends the oldest message first. When
 // the visitor's bandwidth is used up on the way, an error follows in place of the newer messages
-// (https://github.com/binwiederhier/ntfy/blob/v2.40.0/server/server.go#L1754-L1761).
+// (https://github.com/binwiederhier/ntfy/blob/v2.40.0/server/server.go#L1754-L1761). When the messages
+// have more than 10 MB, ntfy drops the oldest ones and says so in a header
+// (https://docs.ntfy.sh/subscribe/api/).
 func (c *Client) Published(ctx context.Context, sequenceID string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
@@ -115,29 +118,30 @@ func (c *Client) Published(ctx context.Context, sequenceID string) (bool, error)
 	}
 	defer func() { _ = response.Body.Close() }()
 
-	complete := true
-	lines := bufio.NewReader(response.Body)
-	for {
-		line, err := lines.ReadBytes('\n')
+	complete := response.Header.Get("X-Messages-Truncated") == ""
+	lines := bufio.NewScanner(response.Body)
+	lines.Buffer(nil, maxAnswer)
+	for lines.Scan() {
 		var message struct {
 			Event      string `json:"event"`
 			SequenceID string `json:"sequence_id"`
 		}
-		if len(bytes.TrimSpace(line)) > 0 && (json.Unmarshal(line, &message) != nil || message.Event == "") {
+		if len(bytes.TrimSpace(lines.Bytes())) == 0 {
+			continue
+		}
+		if json.Unmarshal(lines.Bytes(), &message) != nil || message.Event == "" {
 			complete = false
 		} else if message.Event == "message" && message.SequenceID == sequenceID {
 			return true, nil
 		}
-		if errors.Is(err, io.EOF) && !complete {
-			return false, errSearch
-		}
-		if errors.Is(err, io.EOF) {
-			return false, nil
-		}
-		if err != nil {
-			return false, withoutURL(err)
-		}
 	}
+	if err := lines.Err(); err != nil {
+		return false, withoutURL(err)
+	}
+	if !complete {
+		return false, errSearch
+	}
+	return false, nil
 }
 
 // Publish sends the message. While ntfy is unreachable, overloaded or failing, it tries
@@ -148,8 +152,9 @@ func (c *Client) Published(ctx context.Context, sequenceID string) (bool, error)
 // ID, a random one if none is given, but ntfy stores each of them; replacing the earlier
 // notification is up to the client, and not every client does
 // (https://docs.ntfy.sh/publish/#updating-deleting-notifications). So after such a failure
-// Publish looks for the message before it sends it again or gives up. If the search
-// fails, it sends the message again: a duplicate is better than a lost alert.
+// Publish looks for the message before each further attempt and before it gives up. A search
+// that finds nothing does not end this, because ntfy can still be storing the message. If the
+// search fails, Publish sends the message again: a duplicate is better than a lost alert.
 func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID string) error {
 	log := cmp.Or(c.Log, slog.Default())
 	deadline, retry := ctx.Deadline()
@@ -183,7 +188,8 @@ func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID 
 	unclear := false // Whether ntfy may have the message from an earlier attempt.
 	for wait := firstWait; ; wait = min(2*wait, longestWait) {
 		err := c.publishOnce(ctx, body)
-		if err == nil || !retry || !temporary(err) {
+		final := err != nil && !temporary(err)
+		if err == nil || !retry || final && !unclear {
 			return err
 		}
 		unclear = unclear || mayHaveArrived(err)
@@ -191,7 +197,7 @@ func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID 
 		if status := new(StatusError); errors.As(err, &status) {
 			pause = max(pause, status.retryAfter)
 		}
-		giveUp := time.Until(deadline) < pause+lastAttempt
+		giveUp := final || time.Until(deadline) < pause+lastAttempt
 		searchUntil := deadline
 		if !giveUp {
 			searchUntil = deadline.Add(-lastAttempt)
@@ -212,7 +218,6 @@ func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID 
 			if searchErr != nil {
 				log.WarnContext(ctx, "could not check whether ntfy has the message", "error", searchErr)
 			}
-			unclear = searchErr != nil
 		}
 		if giveUp {
 			return fmt.Errorf("gave up retrying: %w", err)

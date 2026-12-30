@@ -1,6 +1,7 @@
 package ntfy
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -348,6 +349,7 @@ func TestPublished(t *testing.T) {
 {"event":"message","sequence_id":"oci-last"}`
 	for _, test := range []struct {
 		id, answer string
+		truncated  bool
 		want       bool
 		err        error
 	}{
@@ -362,11 +364,18 @@ func TestPublished(t *testing.T) {
 		{id: "oci-2", answer: "not json\n" + cached, err: errSearch},
 		{id: "oci-2", answer: cached + "\n" + `{"code":42905,"http":429}` + "\n", err: errSearch},
 		{id: "oci-2", answer: cached + "\n" + `{"event":"mess`, err: errSearch},
+		// ntfy left out the oldest messages.
+		{id: "oci-1", answer: cached, truncated: true, want: true},
+		{id: "oci-2", answer: cached, truncated: true, err: errSearch},
+		{id: "oci-1", answer: strings.Repeat("x", 2*maxAnswer) + "\n" + cached, err: bufio.ErrTooLong},
 	} {
 		s := &server{replies: []http.Response{{StatusCode: 200, Body: io.NopCloser(strings.NewReader(test.answer))}}}
+		if test.truncated {
+			s.replies[0].Header = http.Header{"X-Messages-Truncated": {"1"}}
+		}
 		got, err := s.client().Published(t.Context(), test.id)
 		if !errors.Is(err, test.err) || got != test.want {
-			t.Errorf("%s in %q: got %v, %v", test.id, test.answer, got, err)
+			t.Errorf("%s in %.200q, truncated %t: got %v, %v", test.id, test.answer, test.truncated, got, err)
 		}
 		if url := s.calls[0].url; url != "https://ntfy.example.com/example-topic/json?poll=1&since=3h" {
 			t.Errorf("got %s", url)
