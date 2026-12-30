@@ -43,7 +43,8 @@ const (
 
 	searchTimeout  = 5 * time.Second
 	publishTimeout = 15 * time.Second
-	// lastAttempt is the least time that is worth another attempt.
+	// lastAttempt is the least time that is worth another attempt. A search before the attempt
+	// leaves this much.
 	lastAttempt = 5 * time.Second
 	firstWait   = 2 * time.Second
 	longestWait = time.Minute
@@ -128,10 +129,16 @@ func (c *Client) Published(ctx context.Context, sequenceID string) (bool, error)
 
 // Publish sends the message. While ntfy is unreachable, overloaded or failing, it tries
 // again with growing pauses, as long as the context's deadline leaves time for another
-// attempt; without a deadline it tries once. Every attempt has the same sequence ID, a random
-// one if none is given, so ntfy shows one message even when an attempt succeeded but its
-// answer was lost.
+// attempt; without a deadline it tries once.
+//
+// ntfy may have the message although its answer was lost. Every attempt has the same sequence
+// ID, a random one if none is given, but ntfy stores each of them; replacing the earlier
+// notification is up to the client, and not every client does
+// (https://docs.ntfy.sh/publish/#updating-deleting-notifications). So after such a failure
+// Publish looks for the message before it sends it again or gives up. If the search
+// fails, it sends the message again: a duplicate is better than a lost alert.
 func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID string) error {
+	log := cmp.Or(c.Log, slog.Default())
 	deadline, retry := ctx.Deadline()
 	if retry && sequenceID == "" {
 		sequenceID = crand.Text()
@@ -160,23 +167,42 @@ func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID 
 	if err != nil {
 		return err
 	}
+	unclear := false // Whether ntfy may have the message from an earlier attempt.
 	for wait := firstWait; ; wait = min(2*wait, longestWait) {
 		err := c.publishOnce(ctx, body)
 		if err == nil || !retry || !temporary(err) {
 			return err
 		}
+		unclear = unclear || mayHaveArrived(err)
 		pause := jitter(wait)
 		if status := new(StatusError); errors.As(err, &status) {
 			pause = max(pause, status.retryAfter)
 		}
-		if time.Until(deadline) < pause+lastAttempt {
-			return fmt.Errorf("gave up retrying: %w", err)
+		giveUp := time.Until(deadline) < pause+lastAttempt
+		searchUntil := deadline
+		if !giveUp {
+			searchUntil = deadline.Add(-lastAttempt)
+			log.WarnContext(ctx, "ntfy did not confirm the message; trying again", "error", err, "wait", pause.String())
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("stopped retrying: %w", err)
+			case <-time.After(pause):
+			}
 		}
-		cmp.Or(c.Log, slog.Default()).WarnContext(ctx, "ntfy did not accept the message; trying again", "error", err, "wait", pause.String())
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("stopped retrying: %w", err)
-		case <-time.After(pause):
+		if unclear {
+			search, cancel := context.WithDeadline(ctx, searchUntil)
+			published, searchErr := c.Published(search, sequenceID)
+			cancel()
+			if published {
+				return nil
+			}
+			if searchErr != nil {
+				log.WarnContext(ctx, "could not check whether ntfy has the message", "error", searchErr)
+			}
+			unclear = searchErr != nil
+		}
+		if giveUp {
+			return fmt.Errorf("gave up retrying: %w", err)
 		}
 	}
 }
@@ -197,6 +223,11 @@ func (c *Client) publishOnce(ctx context.Context, body []byte) error {
 	err = json.NewDecoder(io.LimitReader(response.Body, maxAnswer)).Decode(&published)
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	// Any other error than these comes from the connection and says nothing about the server.
+	syntax, kind := new(json.SyntaxError), new(json.UnmarshalTypeError)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.As(err, &syntax) && !errors.As(err, &kind) {
+		return fmt.Errorf("ntfy's answer broke off: %w", err)
 	}
 	if err != nil || published.Event != "message" || published.ID == "" {
 		return errAnswer
@@ -263,6 +294,15 @@ func temporary(err error) bool {
 		return true
 	}
 	return status.Code >= 500 || status.Code == http.StatusTooManyRequests || status.Code == http.StatusRequestTimeout
+}
+
+// mayHaveArrived reports whether ntfy may have the message although the attempt failed. A 429
+// refuses the message, and a 408 means that the request did not arrive completely
+// (https://www.rfc-editor.org/rfc/rfc9110#section-15.5.9). A 5xx is unclear, because a proxy
+// can answer it after ntfy got the message.
+func mayHaveArrived(err error) bool {
+	status := new(StatusError)
+	return !errors.As(err, &status) || status.Code >= 500
 }
 
 // jitter returns between half of the pause and all of it, so that functions that failed
