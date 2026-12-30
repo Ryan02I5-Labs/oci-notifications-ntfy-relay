@@ -32,7 +32,8 @@ A pull request is merged when:
 
 - CI passes: the image build with its unit tests on `linux/amd64` and
   `linux/arm64`, the Go checks, and CodeQL analysis;
-- automated code review has no unresolved P0 or P1 findings;
+- automated code review has no unresolved P0 or P1 findings (it labels each finding
+  P0, P1 or P2, from most to least severe; a P2 alone does not hold back a merge);
 - review conversations are resolved.
 
 Maintainers then add it to GitHub's merge queue ("Merge when ready"). The
