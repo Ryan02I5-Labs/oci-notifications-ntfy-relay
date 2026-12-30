@@ -47,8 +47,8 @@ environment.
 
 - Go, standard library first. A new dependency needs a reason in the pull request, and
   `go mod tidy` must leave `go.mod` and `go.sum` unchanged.
-- The code passes `golangci-lint run --build-tags image`; [mise](https://mise.jdx.dev/)
-  installs the pinned version.
+- The code passes `mise exec -- golangci-lint run --build-tags image`;
+  [mise](https://mise.jdx.dev/) installs the pinned version.
 - Follow the existing style: small functions, and a link to the upstream documentation for any
   payload field or API behavior the code relies on.
 - Never log or return secret values (ntfy topic, tokens, access credentials);
@@ -68,7 +68,8 @@ For a source that OCI Notifications delivers:
    translates a value that is not a literal, list its values in `translations_test.go`.
 4. If the message needs data from an OCI API, read it in `internal/ociapi`, add it to the `OCI`
    interface and `FromOCI` in `internal/relay`, and let the contract cases answer the call
-   (`contractCase` and `network.RoundTrip` in `contract_test.go`). Add the policy to
+   (`contractCase` and `network.RoundTrip` in `contract_test.go`, and the fields in
+   [their description](testdata/contract/README.md)). Add the policy to
    [IAM policies](docs/deploy.md#iam-policies).
 5. Add contract cases, and update the tables in `README.md` and `docs/messages.md` and
    [Connect the sources](docs/deploy.md#connect-the-sources).

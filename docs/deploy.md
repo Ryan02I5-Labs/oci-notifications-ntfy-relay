@@ -277,7 +277,7 @@ token are never logged. `version` in each line is the release that runs.
 | `get the function's identity` | The function runs without a resource principal, for example outside OCI Functions. |
 | `read secret <name>` | `OCI_VAULT_ID`, the secret's name, its `read secret-bundles` statement, and whether the subnet reaches OCI. |
 | `secret <name> is empty` | Store a value in the secret. |
-| `ntfy answered 400` | The topic secret. It must hold only the topic's name, not a URL. |
+| `ntfy answered 400` | The topic secret. It must hold only the topic's name, not a URL: at most 64 letters, digits, `-` and `_`, and not a name that ntfy reserves. |
 | `ntfy answered 401` or `403` | The ntfy token, and whether its user may write to the topic. |
 | `ntfy answered 3xx` | `NTFY_HOST` redirects to another address, or a login proxy is in front of ntfy. Use the name of the ntfy server itself, and let the relay reach it with only the ntfy token. |
 | `the answer does not confirm the message; is NTFY_HOST an ntfy server?` | Something else answers, such as the login page of a proxy. |
@@ -285,6 +285,12 @@ token are never logged. `version` in each line is the release that runs.
 | `no secret with the HCP Terraform key is configured` | Set `HCP_TERRAFORM_NOTIFICATION_SECRET_NAME`. |
 | `unexpected HCP Terraform payload` | The signed request is not a JSON object. |
 | `missing or invalid HCP Terraform notification signature` | A request came through API Gateway without a valid signature, and the relay answered `401` with `unauthorized`. For HCP Terraform's own requests, the token there and the one in Vault differ. |
+
+ntfy's own errors end with its error code, such as `(code 40301)`. An `ntfy answered` error without
+one usually comes from something in front of ntfy, such as a proxy.
+
+The errors of OCI's SDK suggest to set `OCI_GO_SDK_DEBUG`. The relay ignores it, because the SDK
+would then log the secrets.
 
 ## Monitor the relay itself
 
