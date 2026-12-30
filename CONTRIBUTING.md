@@ -6,9 +6,9 @@ so small, focused changes are the easiest to review.
 ## Reporting bugs and requesting features
 
 - Open a [GitHub issue](https://github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/issues)
-  for bugs and enhancement requests. Include the notification source (OCI Alarm,
-  OSMH, Cloud Guard or HCP Terraform), what you expected, and what
-  ntfy showed. Remove topics, tokens and other private values from payloads.
+  for bugs and enhancement requests. For a bug, include the relay version, the
+  notification source (OCI Alarm, OSMH, Cloud Guard or HCP Terraform), what you
+  expected, and what ntfy showed. Remove topics, tokens and other private values from payloads.
 - Report suspected vulnerabilities privately as described in
   [SECURITY.md](SECURITY.md), not in a public issue.
 
