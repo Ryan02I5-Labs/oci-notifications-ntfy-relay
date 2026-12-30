@@ -1,0 +1,57 @@
+# https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms
+name: Bug report
+description: A message is missing, wrong or duplicated, or the function fails.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Remove ntfy topics, tokens, OCIDs and other private values from everything you paste.
+        Report a suspected vulnerability [privately](https://github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/security/advisories/new) instead.
+        If no message arrives, try the [troubleshooting steps](https://github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/blob/main/docs/deploy.md#troubleshooting) first.
+  - type: input
+    id: version
+    attributes:
+      label: Relay version
+      description: The image tag that the function runs.
+      placeholder: v2.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Notification source
+      options:
+        - OCI Monitoring alarm
+        - OS Management Hub event
+        - Cloud Guard event
+        - HCP Terraform
+        - Other or not sure
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Include what ntfy showed, if a message arrived.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Function logs or payload
+      description: The relay's log lines, or the notification that caused the problem, with private values removed.
+      render: text
+  - type: checkboxes
+    id: redacted
+    attributes:
+      label: Private values
+      options:
+        - label: I removed topics, tokens, OCIDs and other private values from this report.
+          required: true
