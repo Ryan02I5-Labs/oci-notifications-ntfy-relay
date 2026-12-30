@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -352,9 +353,7 @@ func (b *bench) call(body string, limit time.Duration, headers http.Header) (str
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	for name, values := range headers {
-		request.Header[name] = values
-	}
+	maps.Copy(request.Header, headers)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Fn-Call-Id", "example-call")
 	request.Header.Set("Fn-Deadline", deadline.UTC().Format(time.RFC3339))
