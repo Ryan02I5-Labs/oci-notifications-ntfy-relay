@@ -63,22 +63,23 @@ HCP Terraform notification                 -> OCI API Gateway         -> relay -
 | OCI Monitoring alarms | Severity or state, the alarm's title and text, and a link to the alarm. |
 | OS Management Hub (OSMH) events | The instance, pending and security updates, and whether it needs a reboot. |
 | Cloud Guard problems | Risk level, problem, affected resource and recommendation. |
+| Other OCI events | The event type, the resource and the details that the event has. |
 | HCP Terraform notifications | Workspace, reason, run status and a link to the run. |
 
 | ntfy priority | Used for |
 |---|---|
-| 5 | Critical: `CRITICAL` or `ERROR` alarms, critical Cloud Guard problems, OSMH exploit attempts, errored HCP Terraform runs. |
-| 4 | Warning: other firing alarms except `INFO`, high-risk Cloud Guard problems, OSMH failures. |
-| 3 | An alarm that ended because its metric stopped reporting (`RESET`), and OSMH event types the relay does not know. |
-| 2 (silent) | Recoveries, finished runs, runs waiting for confirmation, and informational messages, including HCP Terraform drift. |
+| 5 | Critical: `CRITICAL` or `ERROR` alarms, critical Cloud Guard problems, OSMH exploit attempts. |
+| 4 | Warning: other firing alarms except `INFO`, high-risk Cloud Guard problems, OSMH failures, and other OCI events that report a problem. |
+| 3 | Failed HCP Terraform runs, policies and health assessments, an alarm that ended because its metric stopped reporting (`RESET`), and other OCI and OSMH events. |
+| 2 (silent) | Recoveries, finished runs, canceled runs, runs waiting for confirmation, and informational messages, including HCP Terraform drift. |
 
 See [Messages](docs/messages.md) for the layout, duplicate handling and
 how to write alarm texts that read well on a phone.
 
 ## Before you start
 
-- **A message can be lost.** The relay sends each message to ntfy once, and OCI
-  Notifications can
+- **A message can be lost.** When ntfy is unavailable, the relay tries again only until the
+  function's timeout, and OCI Notifications can
   [delay or drop](https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm)
   messages above 60 a minute. For alarms that you must not miss, also add an email
   subscription to the same topic. See [Failed deliveries](docs/messages.md#failed-deliveries).
@@ -114,8 +115,8 @@ the [Fn CLI](https://github.com/fnproject/cli) with a
    ```bash
    docker login -u '<namespace>/<username>' <region-key>.ocir.io
    docker buildx imagetools create \
-     --tag <region-key>.ocir.io/<namespace>/<repository>:v2.1.0 \
-     ghcr.io/ryan02i5-labs/oci-notifications-ntfy-relay:2.1.0
+     --tag <region-key>.ocir.io/<namespace>/<repository>:v3.0.0 \
+     ghcr.io/ryan02i5-labs/oci-notifications-ntfy-relay:3.0.0
    ```
 
 3. **Create and configure the function:**
@@ -123,7 +124,7 @@ the [Fn CLI](https://github.com/fnproject/cli) with a
    ```bash
    APP=<app-name>
    FN=oci-notifications-ntfy-relay
-   fn create function "$APP" "$FN" <region-key>.ocir.io/<namespace>/<repository>:v2.1.0
+   fn create function "$APP" "$FN" <region-key>.ocir.io/<namespace>/<repository>:v3.0.0
    fn config function "$APP" "$FN" NTFY_HOST ntfy.example.com
    fn config function "$APP" "$FN" OCI_VAULT_ID <vault-ocid>
    fn config function "$APP" "$FN" NTFY_TOPIC_SECRET_NAME ntfy-alert-topic
@@ -169,23 +170,23 @@ Set these as function configuration keys:
 
 | Key | Required | Meaning |
 |---|---|---|
-| `NTFY_HOST` | yes | ntfy host name without `https://`. The relay always uses HTTPS. |
+| `NTFY_HOST` | yes | ntfy host name without `https://` or a path. The relay always uses HTTPS. |
 | `OCI_VAULT_ID` | yes | OCID of the Vault that holds the secrets below. |
 | `NTFY_TOPIC_SECRET_NAME` | yes | Name of the secret with the ntfy topic. |
-| `NTFY_TOKEN_SECRET_NAME` | yes | Name of the secret with the ntfy access token. Read access is used only for the [duplicate check](docs/messages.md#duplicate-deliveries). |
+| `NTFY_TOKEN_SECRET_NAME` | yes | Name of the secret with the ntfy access token. It needs read access too, for the [duplicate check](docs/messages.md#duplicate-deliveries) and before a message is [sent again](docs/messages.md#failed-deliveries). |
 | `HCP_TERRAFORM_NOTIFICATION_SECRET_NAME` | for HCP Terraform | Name of the secret with the notification's HMAC token. |
 | `TZ` | no | IANA time zone for times in messages, such as `Europe/Berlin`. Default: UTC. |
 | `NTFY_LANGUAGE` | no | Language of the words the relay adds: `en` (default) or `zh-Hans`. See [Message language](docs/messages.md#message-language). |
-| `LOG_LEVEL` | no | `INFO` (default) or `DEBUG`. |
+| `LOG_LEVEL` | no | `INFO` (default) or `DEBUG`. Any other value means `INFO`. The relay writes no `DEBUG` entries, so both log the same. |
 
 ## Security
 
 - Every request through API Gateway must carry a valid HCP Terraform HMAC-SHA512
   signature, whatever its route. Only direct invocations, such as those from OCI
   Notifications, reach the alarm, OSMH and Cloud Guard formatters.
-- The function reads its secrets from OCI Vault with its resource principal. Error
-  logs have no traceback, and secret values in error text are replaced with
-  `<redacted>`.
+- The function reads its secrets from OCI Vault with its resource principal. Its logs leave
+  out the ntfy topic, the ntfy token and the webhook key. They do contain the title of each
+  message.
 - Release images carry a build provenance attestation that you can
   [verify](docs/deploy.md#verify-the-release-image).
 
@@ -195,8 +196,9 @@ against, and how to report a vulnerability privately.
 ## Upgrading
 
 The [upgrade guide](docs/upgrading.md) shows how to update a deployed function and how to
-roll back. Read it before you move from 1.x: version 2.0.0 removed the `/alertmanager`
-route, Cloudflare Access support and three configuration keys.
+roll back. Read it before you move from 2.x: version 3.0.0 changes the priority of some
+messages, the logs, and how a failure shows. Version 2.0.0 removed the `/alertmanager` route,
+Cloudflare Access support and three configuration keys.
 
 ## Help and contributing
 
@@ -205,10 +207,10 @@ One person maintains this project. Only the latest release gets security fixes.
 Ask questions and report bugs in
 [GitHub issues](https://github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/issues);
 remove topics, tokens and other private values first. To change the code, see
-[CONTRIBUTING.md](CONTRIBUTING.md). Release images run `func.py`; its tests run inside the image:
+[CONTRIBUTING.md](CONTRIBUTING.md). The function is written in Go:
 
 ```bash
-docker build --target test .
+go test ./...
 ```
 
 ## License

@@ -46,7 +46,7 @@ and a federated user logs in as `<namespace>/<domain-name>/<username>`:
 
 ```bash
 IMAGE=ghcr.io/ryan02i5-labs/oci-notifications-ntfy-relay
-TAG=v2.1.0
+TAG=v3.0.0
 DIGEST="$(docker buildx imagetools inspect "${IMAGE}:${TAG#v}" --format '{{.Manifest.Digest}}')"
 
 gh attestation verify "oci://${IMAGE}@${DIGEST}" \
@@ -68,10 +68,10 @@ BuildKit provenance and an SBOM.
 ### Build it yourself
 
 This builds the same Dockerfile and pushes the image to OCIR; `fn build` uses the
-Dockerfile too:
+Dockerfile too. The function logs the value of `VERSION`, or `dev` without it:
 
 ```bash
-docker buildx build --platform linux/amd64,linux/arm64 \
+docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=<tag> \
   --tag <region-key>.ocir.io/<namespace>/<repository>:<tag> --push .
 ```
 
@@ -79,14 +79,13 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 Release images support `linux/amd64` and `linux/arm64`, so they fit applications with
 the shape `GENERIC_X86`, `GENERIC_ARM` or `GENERIC_X86_ARM`. The release workflow
-imports the function from the pushed image on both architectures before it attests the
-image.
+runs the pushed image with a real ntfy server on both architectures before it attests the image.
 
 With `GENERIC_X86_ARM`, OCI Functions chooses the architecture by available capacity,
 and Oracle asks you to
 [check that the function runs on both](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsspecifyingcomputearchitectures.htm).
-The relay's structured log lines have an `architecture` field (`x86_64` or `aarch64`).
-Set `LOG_LEVEL=DEBUG` to get one for every published message.
+Every log line of the relay has an `architecture` field (`amd64` or `arm64`), and there is one
+line for every published message.
 
 ## Create the function
 
@@ -100,6 +99,22 @@ must allow both. A private subnet needs a
 reach an ntfy server on the internet; a service gateway reaches only Oracle's services.
 
 All keys are in [Configuration](../README.md#configuration).
+
+### Timeout
+
+While ntfy is unavailable, the relay tries again until shortly before the function's timeout.
+A longer timeout therefore gets a message through a longer outage. OCI Functions has
+[two timeouts](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionscustomizing.htm):
+one for synchronous invocations, 300 seconds at most, and one for detached invocations. While the
+second is not set, the first applies to
+[both](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsinvokingfunctions.htm),
+so one value is enough:
+
+```bash
+oci fn function update --function-id <function-ocid> --timeout-in-seconds 120
+```
+
+An invocation that waits for ntfy uses GB-seconds for all of that time.
 
 ## IAM policies
 
@@ -163,8 +178,9 @@ to your target, and that the rule is enabled and set to execute automatically.
 
 #### Limit the request rate
 
-The route is public, and a request without a valid signature still runs the function, which
-reads the Vault secrets before it answers `401`. Add a
+The route is public, and a request without a valid signature still runs the function. When the
+signature has the right form but is wrong, the function also reads the HMAC token from Vault
+before it answers `401`. Add a
 [rate limit](https://docs.oracle.com/en-us/iaas/Content/APIGateway/Tasks/apigatewaylimitingbackendaccess.htm)
 to the deployment specification:
 
@@ -198,9 +214,9 @@ which you enable for the application. A changed policy or dynamic group can take
 [15 minutes](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsaccessingociresources.htm)
 to have an effect.
 
-The relay logs errors, warnings and skipped duplicates by default. With `LOG_LEVEL=DEBUG`
-it also logs each published message with its title, but library debug logs stay off because
-they could contain the ntfy topic.
+The relay writes one JSON object per line. By default it logs every published message with its
+title, every skipped duplicate, warnings and errors. The ntfy topic, the ntfy token and the HMAC
+token are never logged. `version` in each line is the release that runs.
 
 ### No message and no log line
 
@@ -213,9 +229,9 @@ they could contain the ntfy topic.
 
    | Output | Meaning |
    |---|---|
-   | `{"ok": true, "title": "WARNING · OCI notification"}` | ntfy accepted the message. If you do not see it, check the topic in the Vault secret and your ntfy subscription. |
-   | `{"ok": false, "error": "internal server error", "stage": "...", "error_type": "..."}` | The relay failed at `stage`; see the table below. |
-   | `Error invoking function. status: ...` | OCI Functions refused the call or got no answer from the function; see [Oracle's list of errors](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionstroubleshooting_topic-Issues-invoking-functions.htm). |
+   | `{"ok":true}` | ntfy confirmed the message. If you do not see it, check the topic in the Vault secret and your ntfy subscription. |
+   | `Error invoking function. status: 502 ...` | Usually the relay failed. Look for `ntfy-relay handler error` in the function logs and see the table below. |
+   | `Error invoking function. status: ...` with another status, or no log entry | OCI Functions refused the call, or could not start or finish the function; see [Oracle's list of errors](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionstroubleshooting_topic-Issues-invoking-functions.htm). |
 
 3. **Check the subscription** if the direct call works. Its `lifecycle-state` must be `ACTIVE`:
 
@@ -229,14 +245,60 @@ they could contain the ntfy topic.
 
 ### Log lines and responses
 
-| Log text or response | Meaning |
+`msg` in a log line is one of these:
+
+| `msg` | Meaning |
 |---|---|
-| `ntfy-relay handler error` | The message was not published. `stage` names the failing step; the next rows list the common ones. See [Failed deliveries](messages.md#failed-deliveries). |
-| `stage`: `load_env` | A required configuration key is missing. |
-| `stage`: `read_topic_secret` or `read_token_secret` | The relay could not read the ntfy topic or the ntfy token: check `OCI_VAULT_ID`, the secret's name and its `read secret-bundles` statement. |
-| `stage`: `verify_hcp_terraform_signature` | With `401`, the signature is missing or wrong. With `500`, `HCP_TERRAFORM_NOTIFICATION_SECRET_NAME` is not set or its secret could not be read. |
-| `stage`: `publish_ntfy` | ntfy refused the message or was unreachable; `http_status` in the log is ntfy's answer. |
-| `401` with `unauthorized` | The request came through API Gateway without a valid HCP Terraform signature. |
-| `duplicate check failed; publishing anyway` | The relay could not read the topic, for example because the token may only write. The message was still sent. |
+| `published ntfy relay message` | ntfy confirmed the message. |
 | `skipped redelivered notification` | The topic already had this message. |
-| `failed to enrich OSMH notification` | The relay could not read the managed instance; check the `osmh-managed-instances` policy. The message was sent without update counts. |
+| `ntfy did not confirm the message; trying again` | `error` says why, and `wait` how long the relay pauses. |
+| `could not check whether ntfy has the message` | The relay could not read the topic before sending a message again, for example because the token may only write. The message can arrive twice. |
+| `duplicate check failed; publishing anyway` | The same, before the message was sent for the first time. |
+| `a request to OCI failed` | A request to Vault or OS Management Hub failed, and the relay tries again while there is time. |
+| `failed to enrich OSMH notification` | The relay could not read the managed instance, or only its errata or packages; check the `osmh-managed-instances` policy. The message is sent without these details. |
+| `unknown TZ; showing times in UTC`, `unknown NTFY_LANGUAGE; showing messages in English` | The value of this configuration key is not valid. |
+| `ntfy-relay handler error` | The message was not published. `error` says why; see the next table and [Failed deliveries](messages.md#failed-deliveries). |
+
+`error` in a `ntfy-relay handler error` line contains one of these:
+
+| `error` | What to check |
+|---|---|
+| `missing configuration: ...` | Set the configuration keys that it names. |
+| `NTFY_HOST must be a host name without https:// or a path` | Remove `https://` and any `/` from `NTFY_HOST`. |
+| `get the function's identity` | The function runs without a resource principal, for example outside OCI Functions. |
+| `read secret <name>` | `OCI_VAULT_ID`, the secret's name, its `read secret-bundles` statement, and whether the subnet reaches OCI. |
+| `secret <name> is empty` | Store a value in the secret. |
+| `ntfy answered 401` or `403` | The ntfy token, and whether its user may write to the topic. |
+| `ntfy answered 3xx` | `NTFY_HOST` redirects to another address. Use the name of the ntfy server itself. |
+| `the answer does not confirm the message; is NTFY_HOST an ntfy server?` | Something else answers, such as the login page of a proxy. |
+| `gave up retrying` or `stopped retrying` | ntfy was unavailable until the time ran out. The rest of the text is the last failure. A longer [timeout](#timeout) bridges a longer outage. |
+| `no secret with the HCP Terraform key is configured` | Set `HCP_TERRAFORM_NOTIFICATION_SECRET_NAME`. |
+| `unexpected HCP Terraform payload` | The signed request is not a JSON object. |
+| `missing or invalid HCP Terraform notification signature` | A request came through API Gateway without a valid signature, and the relay answered `401` with `unauthorized`. For HCP Terraform's own requests, the token there and the one in Vault differ. |
+
+## Monitor the relay itself
+
+A message that the relay cannot deliver does not reach your phone, and neither does an alarm
+about it that goes through the relay. So give this alarm another way:
+
+1. Create a second Notifications topic with only an
+   [email subscription](https://docs.oracle.com/en-us/iaas/Content/Notification/Tasks/create-subscription-email.htm),
+   and confirm the subscription. Do not subscribe the relay to this topic: the alarm would call
+   the function that just failed.
+2. Create an alarm on `FunctionResponseCount`, the
+   [metric](https://docs.oracle.com/en-us/iaas/Content/Functions/Reference/functionsmetrics.htm)
+   behind the function's Errors chart, with that topic as its destination:
+
+   ```bash
+   oci monitoring alarm create --display-name "ntfy relay failed" --severity CRITICAL \
+     --compartment-id <function-compartment-ocid> \
+     --metric-compartment-id <function-compartment-ocid> \
+     --namespace oci_faas \
+     --query-text 'FunctionResponseCount[5m]{resourceId = "<function-ocid>", responseType = "Error"}.count() > 0' \
+     --destinations '["<email-topic-ocid>"]' --is-enabled true
+   ```
+
+The query counts data points because in tests in December 2026 the value of one failed detached
+invocation was sometimes 0. The alarm also fires for errors of OCI Functions itself, such as a
+`503` when it is busy, after which OCI Notifications can still deliver the message. The
+dimensions `ErrorCode` and `ErrorMessage` tell them apart.

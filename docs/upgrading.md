@@ -3,7 +3,7 @@
 ## Update a deployed function
 
 1. Read the [release notes](https://github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/releases)
-   of every version in between, and the section below when you move from 1.x.
+   of every version in between, and the sections below for each major version.
 2. Copy the new image to OCIR under its own tag, as in
    [Verify the release image](deploy.md#verify-the-release-image). Keep the old tag for a
    rollback.
@@ -38,6 +38,79 @@
 Run the same `fn update function` command with the old tag, then send a test message again.
 This changes only the image: if you changed configuration keys or policies for the new
 version, restore those as well.
+
+## From 2.x to 3.0.0
+
+Version 3.0.0 is a new implementation of the function in Go.
+
+**What stays the same:** the names of the configuration keys, the Vault secrets, the IAM
+policies, the API Gateway route, the memory and the timeout, and how duplicates are recognized,
+also across the upgrade. To upgrade, [change the image](#update-a-deployed-function). To go back,
+[change it back](#roll-back) to 2.1.0.
+
+Check these before you upgrade:
+
+- **`NTFY_HOST` must be only a host name.** With `https://`, a path or a trailing `/`, every
+  invocation fails.
+- **`NTFY_HOST` must be the ntfy server itself.** The relay does not follow redirects, and it
+  counts a message as sent only when ntfy confirms it. 2.x reported success for any answer that
+  was not an error, such as a proxy's login page.
+- **The ntfy token needs read access**, as in 2.x, and the server must cache messages. The relay
+  also uses both before it sends a message again. Without them a retry can cause duplicates.
+- **`LOG_LEVEL` accepts `INFO` and `DEBUG` only.** Values such as `WARNING` now mean `INFO`.
+- **An image built on top of the release image** has no Python and no shell to work with.
+
+### Messages
+
+| Notification | 2.x | 3.0.0 |
+|---|---|---|
+| HCP Terraform run that failed | `CRITICAL`, priority 5 | `WARNING`, priority 3 |
+| HCP Terraform run that was canceled, when sent as `run:errored` | `CRITICAL`, priority 5 | `INFO`, priority 2 |
+| HCP Terraform policy that failed (`policy_soft_failed`), health assessment or check that failed | `INFO`, priority 2 | `WARNING`, priority 3 |
+| HCP Terraform automatic destroy run that could not be created | `INFO`, priority 2, without the reason | `WARNING`, priority 3, with the reason |
+| OSMH kernel oops, or a management station that is unavailable or unhealthy | `INFO`, priority 3 | `WARNING`, priority 4 |
+| [Other OCI events](messages.md#other-oci-events) | `WARNING · OCI notification`, priority 4, with the raw JSON | `INFO` with the event type and resource, priority 3; `WARNING`, priority 4, when the event reports a problem |
+
+The tag follows the state. If you filter or route by priority or tag, for example in the ntfy
+app, check those rules. Also:
+
+- **Long texts** lose the end of their longest line, marked with `…`. 2.x cut the end of the
+  message, which removed the time and the link.
+- **The click link** is set only for `https://` URLs of ordinary length. The body still shows
+  the URL.
+- **Every message has a sequence ID**, also those from HCP Terraform.
+
+### Failures
+
+- **The relay tries again** while ntfy or OCI is unavailable, until shortly before the
+  function's timeout. 2.x sent a message once. An invocation can therefore take longer; a longer
+  [timeout](deploy.md#timeout) gives it more time.
+- **A failure makes the invocation fail.** 2.x answered with status 500 and JSON that had
+  `stage` and `error_type`, and OCI Functions counted that as a success. Now the relay closes the
+  connection without an answer, the caller gets a 502 from OCI Functions, and the error shows in
+  the function's metrics. An existing alarm on errors starts to see these failures, and you can
+  [add one](deploy.md#monitor-the-relay-itself).
+- **A success answers `{"ok":true}`**, without `title` and `duplicate`. A request without a valid
+  signature still gets `401`, with `{"error":"unauthorized","ok":false}`.
+- **A request without a usable signature gets `401`** also when
+  `HCP_TERRAFORM_NOTIFICATION_SECRET_NAME` is not set. 2.x answered 500.
+
+### Logs
+
+Update log searches and alarms that read the logs:
+
+- Each line is one JSON object with `time`, `level`, `msg`, `version` and `architecture`. 2.x
+  wrote the text, followed by JSON.
+- `architecture` is `amd64` or `arm64` instead of `x86_64` or `aarch64`, and `version` is new.
+- Every published message is logged by default, with its title. 2.x did that only with
+  `LOG_LEVEL=DEBUG`. If titles are sensitive, limit who can read the logs.
+- `ntfy-relay handler error` keeps its text but has one field, `error`, instead of `stage`,
+  `error_type`, `exception_message`, `http_status` and the others.
+- `skipped redelivered notification` has the `sequence_id` and no title.
+- The two texts about OSMH errata and package examples became
+  `failed to enrich OSMH notification`.
+
+[Troubleshooting](deploy.md#log-lines-and-responses) lists the texts.
 
 ## From 1.x to 2.0.0
 

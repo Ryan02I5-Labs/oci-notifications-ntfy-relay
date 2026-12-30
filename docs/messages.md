@@ -13,10 +13,12 @@ Body:   <explanation>
 
 | State | Tag | Priority | Used for |
 |---|---|---|---|
-| `CRITICAL` | `rotating_light` | 5 | Alarms with severity `CRITICAL` or `ERROR`, Cloud Guard risk `CRITICAL`, OSMH exploit attempts, errored HCP Terraform runs. |
-| `WARNING` | `warning` | 4 | Other firing alarms except `INFO`, Cloud Guard risk `HIGH`, OSMH crashes and failures. |
+| `CRITICAL` | `rotating_light` | 5 | Alarms with severity `CRITICAL` or `ERROR`, Cloud Guard risk `CRITICAL`, OSMH exploit attempts. |
+| `WARNING` | `warning` | 4 | Other firing alarms except `INFO`, plain text, Cloud Guard risk `HIGH`, OSMH crashes and failures, [other OCI events](#other-oci-events) that report a problem. |
+| `WARNING` | `warning` | 3 | HCP Terraform: errored runs, failed policies and health assessments, and automatic destroy runs that could not be created. |
 | `RESET` | `information_source` | 3 | An alarm that ended because its metric stopped reporting. |
-| `INFO` | `information_source` | 2 | Alarms with severity `INFO`, other Cloud Guard problems, routine OSMH events, and other HCP Terraform notifications such as `assessment:drifted`. OSMH event types the relay does not know use priority 3. |
+| `INFO` | `information_source` | 2 | Alarms with severity `INFO`, other Cloud Guard problems, routine OSMH events, canceled HCP Terraform runs, and other HCP Terraform notifications such as `assessment:drifted`. |
+| `INFO` | `information_source` | 3 | Other OCI events, and OSMH event types the relay does not know. |
 | `NEEDS CONFIRMATION` | `hourglass_flowing_sand` | 2 | HCP Terraform runs that wait for a confirmation or a policy override. |
 | `RESOLVED` | `white_check_mark` | 2 | Recovered alarms, remediated Cloud Guard problems. |
 | `DISMISSED` | `white_check_mark` | 2 | Dismissed Cloud Guard problems, which were not fixed. |
@@ -25,7 +27,11 @@ Body:   <explanation>
 
 Priorities follow the [ntfy scale](https://docs.ntfy.sh/publish/#message-priority), where
 2 makes no sound or vibration. ntfy shows the tag's emoji in front of the title.
-A message longer than ntfy's default limit of 4,096 bytes is cut.
+
+A text longer than ntfy's default limit of 4,096 bytes is shortened. The relay cuts the longest
+line, which is usually the notification's own text, and ends it with `…`, so the time, the
+source and the link stay. The click link is set only for an `https://` URL of ordinary length;
+the body shows every URL.
 
 ## OCI alarms
 
@@ -51,10 +57,26 @@ A message longer than ntfy's default limit of 4,096 bytes is cut.
 - Do not put a dimension in the alarm's title (`notification_title` in Terraform). OCI
   counts it as 256 characters, which is over the title's limit.
 
+## Other OCI events
+
+An event from the OCI Events service that is not from OSMH or Cloud Guard shows its type, the
+resource, the compartment, the time and the simple values in `additionalDetails`:
+
+```text
+INFO · example-instance: computeapi.terminateinstance.begin
+
+source: OCI Event · object: example-instance · event: computeapi.terminateinstance.begin · compartment: example · time: 2026-10-30 10:00:00 UTC
+resource_id: <ocid>
+```
+
+These events report a problem or need action, so they are a `WARNING` with priority 4: a failed
+instance, instance preemption, scheduled maintenance of an instance, a budget alert, a failed
+transcription job, and critical database events.
+
 ## HCP Terraform
 
 - The title puts the reason before the workspace, because phones cut long titles at the
-  end: `CRITICAL · Run Errored · example-workspace`.
+  end: `WARNING · Run Errored · example-workspace`.
 - A run that needs attention reads `NEEDS CONFIRMATION · example-workspace`, and the
   first body line says what to do.
 - Only the first line of the run message is shown. For a run started from version control
@@ -63,19 +85,32 @@ A message longer than ntfy's default limit of 4,096 bytes is cut.
 
 ## Failed deliveries
 
-The relay sends each message to ntfy once. When ntfy cannot be reached or refuses the
-message, the relay logs `ntfy-relay handler error` (see
-[Troubleshooting](deploy.md#troubleshooting)) and the message is probably lost:
+When ntfy cannot be reached, answers with a server error, `408` or `429`, or does not confirm
+the message, the relay tries again. The pauses grow from 1–2 seconds to at most a minute, or
+longer when ntfy asks for it with `Retry-After`. The relay gives up shortly before the
+[function's timeout](deploy.md#timeout). It does not try again when ntfy refuses the message
+with another status, such as `401` or `403`, or answers with a redirect.
+
+ntfy can store a message although its answer is lost. After such a failure the relay looks for
+the message in the topic before it sends it again. This needs what the
+[duplicate check](#duplicate-deliveries) needs: read access and a message cache. Without them
+the relay sends the message again, so it can arrive more than once.
+
+When the relay gives up, it logs `ntfy-relay handler error` with the reason (see
+[Troubleshooting](deploy.md#troubleshooting)) and the invocation fails. The message is then
+probably lost:
 
 - OCI Notifications
   [retries](https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm)
   when the endpoint does not acknowledge a delivery, for example because OCI Functions is
   busy. It
   ["has no information about a function after it's invoked"](https://docs.oracle.com/en-us/iaas/Content/Notification/Tasks/troubleshootingnotifications.htm).
-- Oracle does not say what happens after a function returns an error. In tests in December
-  2026, OCI Functions counted the relay's own errors as successful invocations, and a function
-  that failed with a 502 was not invoked again within 16 minutes. Longer periods and timeouts
-  were not tested.
+- Oracle does not say what happens after a function fails. In tests in December 2026, a
+  function that failed with a 502 was not invoked again within 16 minutes. Longer periods and
+  timeouts were not tested.
+
+An [alarm on the function's errors](deploy.md#monitor-the-relay-itself) tells you when this
+happens.
 
 For alarms that must not be missed, also add an
 [email subscription](https://docs.oracle.com/en-us/iaas/Content/Notification/Tasks/create-subscription-email.htm)
@@ -99,8 +134,11 @@ message when the sequence ID is already there. Limits:
 - The ntfy server must be [v2.16.0](https://docs.ntfy.sh/releases/#ntfy-server-v2160) or
   later, the first version with sequence IDs. An older server ignores them: messages arrive,
   but duplicates are not skipped.
-- The ntfy token needs read access, and the ntfy server must cache messages. If the check
-  fails, the relay publishes anyway: a duplicate is better than a lost alert.
+- The ntfy token needs read access, and the ntfy server must
+  [cache messages](https://docs.ntfy.sh/config/#message-cache). If the check fails, for example
+  because the token may only write, the relay logs a warning and publishes anyway: a duplicate
+  is better than a lost alert. If the server has no cache, the check finds nothing and there is
+  no warning.
 - Two deliveries at the same moment can both pass the check.
 - HCP Terraform notifications and messages without these fields are not checked.
 
@@ -119,6 +157,6 @@ source: OCI Alarm · state: REPEAT   来源：OCI Alarm · 状态：触发中（
   except for message titles.
 - An unknown value means English. `LANG` and `LC_ALL` have no effect.
 
-To add a language, add its [BCP 47](https://www.rfc-editor.org/rfc/rfc5646) tag to
-`TRANSLATIONS` in [`func.py`](../func.py) and to
-[`translations.go`](../internal/event/translations.go). The Python and Go tests fail when a text is missing or unused.
+To add a language, add its [BCP 47](https://www.rfc-editor.org/rfc/rfc5646) tag and its texts to
+[`translations.go`](../internal/event/translations.go). The tests fail when a text is missing or
+unused.
