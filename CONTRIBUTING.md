@@ -30,8 +30,8 @@ requests the automated review, so both can take a while to start.
 
 A pull request is merged when:
 
-- CI passes: the image build with its unit tests on `linux/amd64` and
-  `linux/arm64`, the Go checks, and CodeQL analysis;
+- CI passes: the Go checks, the tests of the image with a real ntfy server on `linux/amd64`
+  and `linux/arm64`, the workflow audit, and CodeQL analysis;
 - automated code review has no unresolved P0 or P1 findings (it labels each finding
   P0, P1 or P2, from most to least severe; a P2 alone does not hold back a merge);
 - review conversations are resolved.
@@ -45,41 +45,51 @@ environment.
 
 ## Requirements for acceptable contributions
 
-- Python 3.12, standard library first. A new dependency needs a reason in the
-  pull request and must be pinned in `requirements.in`. `requirements.txt` is
-  generated from it and locks every package with its hashes; regenerate it on
-  Linux with Python 3.12 and [pip-tools](https://pip-tools.pypa.io/):
-  `pip-compile --generate-hashes --strip-extras requirements.in`.
-- Follow the existing style in `func.py`: small functions, type hints, and a
-  link to the upstream documentation for any payload field or API behavior the
-  code relies on.
-- The Go code in `cmd/` and `internal/` is not part of a release: the published image
-  runs `func.py`. It uses the standard library first and passes
-  `golangci-lint run`; [mise](https://mise.jdx.dev/) installs the pinned version.
+- Go, standard library first. A new dependency needs a reason in the pull request, and
+  `go mod tidy` must leave `go.mod` and `go.sum` unchanged.
+- The code passes `golangci-lint run`; [mise](https://mise.jdx.dev/) installs the pinned
+  version.
+- Follow the existing style: small functions, and a link to the upstream documentation for any
+  payload field or API behavior the code relies on.
 - Never log or return secret values (ntfy topic, tokens, access credentials);
   log only redacted text or booleans.
 - GitHub Actions are pinned to full commit SHAs, and container base images to
   digests.
 
+## Adding a notification source
+
+For a source that OCI Notifications delivers:
+
+1. Add a formatter to `internal/event`, as in `cloudguard.go`, and call it from `FromOCI` in
+   `oci.go`, before the check for other OCI events. It sets the title, the text and the level,
+   which decides the tag and the priority.
+2. If messages of the source can be delivered twice, check that `SequenceID` finds its identity.
+3. Add the relay's own words to `translations.go`.
+4. If the message needs data from an OCI API, read it in `internal/ociapi`, and add the policy to
+   [IAM policies](docs/deploy.md#iam-policies).
+5. Add contract cases, and update the tables in `README.md` and `docs/messages.md`.
+
+A source that calls through API Gateway also needs its own authentication. Every such request is
+treated as an HCP Terraform notification (`handle` in `cmd/oci-notifications-ntfy-relay/main.go`),
+and one without that signature gets `401`.
+
 ## Testing policy
 
 Every new feature and every bug fix must add or update tests that exercise the
 new behavior. What a request leads to (the calls to ntfy and the result) goes in
-a [contract case](testdata/contract/README.md); internals go in `test_func.py`.
-Run both before opening a pull request, and the Go tests when you change
-`internal/` or a contract case:
+a [contract case](testdata/contract/README.md); internals go in a `_test.go` file next to the
+code. Run the tests before opening a pull request:
 
 ```bash
-docker build --target test .
 go test ./...
 ```
 
-CI also calls the Go image with a real ntfy server behind it. To run these tests on Linux,
+CI also calls the image with a real ntfy server behind it. To run these tests on Linux,
 where they need Docker and
 [permission to listen on port 443](https://docs.kernel.org/networking/ip-sysctl.html):
 
 ```bash
-docker build --file go.Dockerfile --tag go-function .
+docker build --tag go-function .
 docker build --file test/image/ntfy.Dockerfile --tag ntfy-server test/image
 go test -tags image -count=1 ./test/image
 ```
