@@ -129,7 +129,7 @@ func (c *Client) errata(ctx context.Context, id string, classes []osmanagementhu
 	response, err := c.instances.ListManagedInstanceErrata(ctx, osmanagementhub.ListManagedInstanceErrataRequest{
 		ManagedInstanceId:  &id,
 		ClassificationType: classes,
-		Limit:              common.Int(2),
+		Limit:              new(2),
 		SortBy:             osmanagementhub.ListManagedInstanceErrataSortByName,
 	})
 	if err != nil {
@@ -146,7 +146,7 @@ func (c *Client) packages(ctx context.Context, id string, classes []osmanagement
 	response, err := c.instances.ListManagedInstanceUpdatablePackages(ctx, osmanagementhub.ListManagedInstanceUpdatablePackagesRequest{
 		ManagedInstanceId:  &id,
 		ClassificationType: classes,
-		Limit:              common.Int(3),
+		Limit:              new(3),
 		SortBy:             osmanagementhub.ListManagedInstanceUpdatablePackagesSortByDisplayname,
 	})
 	if err != nil {

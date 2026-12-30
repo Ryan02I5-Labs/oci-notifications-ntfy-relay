@@ -86,8 +86,8 @@ var errSearch = errors.New("the answer to the search is incomplete or not from n
 // errAnswer means that something other than ntfy answered, for example a proxy with a page of its own.
 var errAnswer = errors.New("the answer does not confirm the message; is NTFY_HOST an ntfy server?")
 
-// StatusError is an answer from ntfy other than success.
-type StatusError struct {
+// statusError is an answer from ntfy other than success.
+type statusError struct {
 	Code int
 	// Reason is ntfy's own error code, such as 42908 for a used up daily quota, or 0
 	// (https://github.com/binwiederhier/ntfy/blob/v2.40.0/server/errors.go).
@@ -95,7 +95,7 @@ type StatusError struct {
 	retryAfter time.Duration
 }
 
-func (e *StatusError) Error() string {
+func (e *statusError) Error() string {
 	text := fmt.Sprintf("ntfy answered %d %s", e.Code, http.StatusText(e.Code))
 	if e.Reason != 0 {
 		text += fmt.Sprintf(" (code %d)", e.Reason)
@@ -161,27 +161,7 @@ func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID 
 	if retry && sequenceID == "" {
 		sequenceID = crand.Text()
 	}
-	// JSON carries UTF-8 titles as they are; a Title header would need RFC 2047 encoding
-	// (https://docs.ntfy.sh/publish/#publish-as-json).
-	fields := map[string]any{
-		"topic":    c.Topic,
-		"title":    cut(message.Title, maxTitle),
-		"message":  message.Text,
-		"tags":     []string{message.Tag},
-		"priority": message.Priority,
-	}
-	optional := map[string]string{"sequence_id": sequenceID}
-	if link, err := json.Marshal(message.Click); err == nil && len(link) <= maxClick && strings.HasPrefix(message.Click, "https://") {
-		optional["click"] = message.Click
-	}
-	body, err := encode(fields, optional)
-	// Quotes, line breaks and control characters grow in JSON, to at most six times their
-	// size, so a text within ntfy's message size can still make the JSON too long.
-	for text := message.Text; err == nil && len(body) > maxBody && text != ""; {
-		text = cut(text, max(0, len(text)-(len(body)-maxBody+5)/6))
-		fields["message"] = text
-		body, err = encode(fields, optional)
-	}
+	body, err := c.encode(message, sequenceID)
 	if err != nil {
 		return err
 	}
@@ -194,7 +174,7 @@ func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID 
 		}
 		unclear = unclear || mayHaveArrived(err)
 		pause := jitter(wait)
-		if status := new(StatusError); errors.As(err, &status) {
+		if status, ok := errors.AsType[*statusError](err); ok {
 			pause = max(pause, status.retryAfter)
 		}
 		giveUp := final || time.Until(deadline) < pause+lastAttempt
@@ -225,6 +205,33 @@ func (c *Client) Publish(ctx context.Context, message event.Message, sequenceID 
 	}
 }
 
+// encode returns the JSON of a message. It shortens the title and the text to what ntfy accepts, and
+// leaves out a link that is too long or not HTTPS.
+func (c *Client) encode(message event.Message, sequenceID string) ([]byte, error) {
+	// JSON carries UTF-8 titles as they are; a Title header would need RFC 2047 encoding
+	// (https://docs.ntfy.sh/publish/#publish-as-json).
+	fields := map[string]any{
+		"topic":    c.Topic,
+		"title":    cut(message.Title, maxTitle),
+		"message":  message.Text,
+		"tags":     []string{message.Tag},
+		"priority": message.Priority,
+	}
+	optional := map[string]string{"sequence_id": sequenceID}
+	if link, err := json.Marshal(message.Click); err == nil && len(link) <= maxClick && strings.HasPrefix(message.Click, "https://") {
+		optional["click"] = message.Click
+	}
+	body, err := marshal(fields, optional)
+	// Quotes, line breaks and control characters grow in JSON, to at most six times their
+	// size, so a text within ntfy's message size can still make the JSON too long.
+	for text := message.Text; err == nil && len(body) > maxBody && text != ""; {
+		text = cut(text, max(0, len(text)-(len(body)-maxBody+5)/6))
+		fields["message"] = text
+		body, err = marshal(fields, optional)
+	}
+	return body, err
+}
+
 func (c *Client) publishOnce(ctx context.Context, body []byte) error {
 	timeout := publishTimeout
 	if deadline, ok := ctx.Deadline(); ok {
@@ -248,8 +255,9 @@ func (c *Client) publishOnce(ctx context.Context, body []byte) error {
 		return ctx.Err()
 	}
 	// Any other error than these comes from the connection and says nothing about the server.
-	syntax, kind := new(json.SyntaxError), new(json.UnmarshalTypeError)
-	if err != nil && !errors.Is(err, io.EOF) && !errors.As(err, &syntax) && !errors.As(err, &kind) {
+	_, syntax := errors.AsType[*json.SyntaxError](err)
+	_, kind := errors.AsType[*json.UnmarshalTypeError](err)
+	if err != nil && !errors.Is(err, io.EOF) && !syntax && !kind {
 		return fmt.Errorf("ntfy's answer broke off: %w", err)
 	}
 	if err != nil || published.Event != "message" || published.ID == "" {
@@ -282,7 +290,7 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 			Code int `json:"code"`
 		}
 		_ = json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&problem)
-		return nil, &StatusError{Code: response.StatusCode, Reason: problem.Code, retryAfter: retryAfter(response.Header.Get("Retry-After"))}
+		return nil, &statusError{Code: response.StatusCode, Reason: problem.Code, retryAfter: retryAfter(response.Header.Get("Retry-After"))}
 	}
 	return response, nil
 }
@@ -312,8 +320,8 @@ func temporary(err error) bool {
 	if errors.Is(err, errRequest) {
 		return false
 	}
-	status := new(StatusError)
-	if !errors.As(err, &status) {
+	status, ok := errors.AsType[*statusError](err)
+	if !ok {
 		return true
 	}
 	return status.Code >= 500 || status.Code == http.StatusTooManyRequests || status.Code == http.StatusRequestTimeout
@@ -324,8 +332,8 @@ func temporary(err error) bool {
 // (https://www.rfc-editor.org/rfc/rfc9110#section-15.5.9). A 5xx is unclear, because a proxy
 // can answer it after ntfy got the message.
 func mayHaveArrived(err error) bool {
-	status := new(StatusError)
-	return !errors.As(err, &status) || status.Code >= 500
+	status, ok := errors.AsType[*statusError](err)
+	return !ok || status.Code >= 500
 }
 
 // jitter returns between half of the pause and all of it, so that functions that failed
@@ -336,15 +344,15 @@ func jitter(pause time.Duration) time.Duration {
 
 // withoutURL drops the URL that net/http puts into its errors, because its path is the topic.
 func withoutURL(err error) error {
-	if wrapped := new(url.Error); errors.As(err, &wrapped) {
+	if wrapped, ok := errors.AsType[*url.Error](err); ok {
 		return wrapped.Err
 	}
 	return err
 }
 
-// encode adds the optional fields that have a value and returns the JSON. HTML escaping is
+// marshal adds the optional fields that have a value and returns the JSON. HTML escaping is
 // off because it would make URLs longer for no benefit.
-func encode(fields map[string]any, optional map[string]string) ([]byte, error) {
+func marshal(fields map[string]any, optional map[string]string) ([]byte, error) {
 	for name, value := range optional {
 		if value != "" {
 			fields[name] = value

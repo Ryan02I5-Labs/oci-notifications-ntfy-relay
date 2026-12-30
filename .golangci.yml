@@ -6,9 +6,15 @@ linters:
     - errorlint
     - gosec
     - misspell
+    - modernize
+    - nolintlint
     - revive
     - unconvert
     - unparam
+  settings:
+    nolintlint:
+      require-explanation: true
+      require-specific: true
   exclusions:
     rules:
       # Tests read their cases from files and use invented credentials.

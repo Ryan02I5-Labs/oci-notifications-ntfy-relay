@@ -259,7 +259,7 @@ func TestPublishGivesUpBeforeTheDeadline(t *testing.T) {
 		s := statuses(503)
 		start := time.Now()
 		err := s.client().Publish(ctx, message, "oci-1")
-		if status := new(StatusError); !errors.As(err, &status) || status.Code != 503 {
+		if status, ok := errors.AsType[*statusError](err); !ok || status.Code != 503 {
 			t.Errorf("got %v", err)
 		}
 		if waited := time.Since(start); ctx.Err() != nil || waited < 48*time.Minute {
@@ -329,7 +329,7 @@ func TestPublishDoesNotRetryWhatCannotSucceed(t *testing.T) {
 			// Without a location, the HTTP client would not follow a redirect anyway.
 			s.replies[0].Header = http.Header{"Location": {"https://other.example.com/"}}
 			err := s.client().Publish(ctx, message, "")
-			if status := new(StatusError); !errors.As(err, &status) || status.Code != code || len(s.calls) != 1 {
+			if status, ok := errors.AsType[*statusError](err); !ok || status.Code != code || len(s.calls) != 1 {
 				t.Errorf("%d: got %v after %d attempts", code, err, len(s.calls))
 			}
 		}
