@@ -39,8 +39,10 @@ the body shows every URL.
 - The click link is the alarm's `alarmUrl`. It is also in the body.
 - **Affected resources:** the names come from the alarm's
   [`dimensions`](https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-format.htm),
-  `resourceDisplayName` or `resourceName`. The first line shows at most three, and `metric_streams`
-  when a grouped message stands for more than one stream. A metric without these dimensions shows no resource.
+  `resourceDisplayName` or `resourceName`. The first line shows at most three. A metric without
+  these dimensions shows no resource.
+- **`metric_streams`:** how many metric streams a grouped message stands for, when there are
+  several.
 - **Recovery (`FIRING_TO_OK`):** the alarm body is left out, because OCI sends the same
   text that described the problem.
 - **`RESET`:** the body is kept, after a line that says the metric stopped reporting and

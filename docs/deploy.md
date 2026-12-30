@@ -250,6 +250,7 @@ token are never logged. `version` in each line is the release that runs.
    | Output | Meaning |
    |---|---|
    | `{"ok":true}` | ntfy confirmed the message. If you do not see it, check the topic in the Vault secret and your ntfy subscription. |
+   | `{"ok":true}`, but an iPhone shows nothing until you open the app | Your own ntfy server needs [`upstream-base-url`](https://docs.ntfy.sh/config/#ios-instant-notifications). |
    | `Error invoking function. status: 502 message: error receiving function response` | Usually the relay failed. Look for `ntfy-relay handler error` in the function logs and see [the tables below](#log-lines-and-responses). |
    | `Error invoking function. status: ...` with another message | Usually OCI Functions could not run the function, for example because it could not pull the image or use the subnet, or because the function did not start; see [Oracle's list of errors](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionstroubleshooting_topic-Issues-invoking-functions.htm). |
 
@@ -293,7 +294,6 @@ token are never logged. `version` in each line is the release that runs.
 | `ntfy answered 3xx` | `NTFY_HOST` redirects to another address, or a login proxy is in front of ntfy. Use the name of the ntfy server itself, and let the relay reach it with only the ntfy token. |
 | `the answer does not confirm the message; is NTFY_HOST an ntfy server?` | Something else answers, such as the login page of a proxy. |
 | `gave up retrying` or `stopped retrying` | ntfy was unavailable until the time ran out. The rest of the text is the last failure. A longer [timeout](#timeout) bridges a longer outage. With `429`, a [limit](https://docs.ntfy.sh/publish/#limitations) of the server was reached; on ntfy.sh it is 250 messages a day. |
-| `{"ok":true}`, but an iPhone shows nothing until you open the app | Your own ntfy server needs [`upstream-base-url`](https://docs.ntfy.sh/config/#ios-instant-notifications). |
 | `no secret with the HCP Terraform key is configured` | Set `HCP_TERRAFORM_NOTIFICATION_SECRET_NAME`. |
 | `unexpected HCP Terraform payload` | The signed request is not a JSON object. |
 | `missing or invalid HCP Terraform notification signature` | A request came through API Gateway without a valid signature, and the relay answered `401` with `unauthorized`. For HCP Terraform's own requests, the token there and the one in Vault differ. |
@@ -357,4 +357,6 @@ oci monitoring alarm create --display-name "ntfy relay rejects requests" --sever
 The route is public, so requests from strangers count too. If they cause too many alarms, let only
 the `notifications` [IP ranges of HCP Terraform](https://developer.hashicorp.com/terraform/cloud-docs/api-docs/ip-ranges)
 reach the gateway with a
-[network security group](https://docs.oracle.com/en-us/iaas/Content/APIGateway/Tasks/apigatewaycreatinggateway.htm).
+[network security group](https://docs.oracle.com/en-us/iaas/Content/APIGateway/Tasks/apigatewaycreatinggateway.htm). The
+ranges can change: requests from a range that is missing never reach the gateway, and no alarm
+shows it.
