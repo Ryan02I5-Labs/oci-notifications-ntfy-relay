@@ -276,21 +276,79 @@ func TestHCPFailuresThatAreNotErroredRuns(t *testing.T) {
 	}
 }
 
+// The body has every field of HashiCorp's sample payload
+// (https://developer.hashicorp.com/terraform/cloud-docs/api-docs/notification-configurations/workspace#notification-payload).
+// A canceled run has the trigger run:errored too; only its status and trigger_type differ.
 func TestHCPRunThatDidNotFinish(t *testing.T) {
 	formatter, _ := event.NewFormatter("en", time.UTC)
+	const url = "https://app.terraform.io/app/example-org/example-workspace/runs/run-example"
 	for _, test := range []struct {
-		reason, status, title, tag string
-		priority                   int
+		reason, triggerType, status, title, tag string
+		priority                                int
 	}{
-		{"Run Errored", "errored", "WARNING · Run Errored · example", "warning", 3},
-		{"Run Canceled", "canceled", "INFO · Run Canceled · example", "information_source", 2},
-		{"Run Canceled", "force_canceled", "INFO · Run Canceled · example", "information_source", 2},
+		{"Run Errored", "run:run_errored", "errored", "WARNING · Run Errored · example-workspace", "warning", 3},
+		{"Run Canceled", "run:run_canceled", "canceled", "INFO · Run Canceled · example-workspace", "information_source", 2},
+		{"Run Canceled", "run:run_canceled", "force_canceled", "INFO · Run Canceled · example-workspace", "information_source", 2},
 	} {
-		body := `{"workspace_name":"example","notifications":[{"message":"` + test.reason +
-			`","trigger":"run:errored","run_status":"` + test.status + `"}]}`
-		got, err := formatter.FromHCP([]byte(body))
-		if err != nil || got.Title != test.title || got.Tag != test.tag || got.Priority != test.priority {
-			t.Errorf("FromHCP(%s) = %+v, %v, want %+v", test.status, got, err, test)
+		body := `{"payload_version":1,"notification_configuration_id":"nc-example","run_url":"` + url + `","run_id":"run-example",` +
+			`"run_message":"Queued manually","run_created_at":"2026-01-02T03:04:05.000Z","run_created_by":"example-user",` +
+			`"workspace_id":"ws-example","workspace_name":"example-workspace","organization_name":"example-org",` +
+			`"notifications":[{"message":"` + test.reason + `","trigger":"run:errored","trigger_type":"` + test.triggerType +
+			`","run_status":"` + test.status + `","run_updated_at":"2026-01-02T03:05:06.000Z","run_updated_by":"example-user"}]}`
+		want := event.Message{
+			Source: "hcp-terraform", Title: test.title, Tag: test.tag, Priority: test.priority, Click: url,
+			Text: "Queued manually\nsource: HCP Terraform · status: " + test.status + " · trigger: run:errored\n" +
+				"organization: example-org\nrun_id: run-example\nrun_url: " + url,
+		}
+		if got, err := formatter.FromHCP([]byte(body)); err != nil || got != want {
+			t.Errorf("FromHCP(%s) = %+v, %v\nwant %+v", test.status, got, err, want)
+		}
+	}
+}
+
+// Two messages with the same sequence ID count as one, and the second would never be shown.
+func TestDifferentMessagesHaveDifferentSequenceIDs(t *testing.T) {
+	seen := map[string]string{}
+	for _, body := range []string{
+		`{"eventID":"example-1"}`,
+		`{"eventID":"example-2"}`,
+		`{"eventID":"example|12|REPEAT"}`, // The fields of the next alarm.
+		`{"dedupeKey":"example","timestampEpochMillis":12,"type":"REPEAT"}`,
+		`{"dedupeKey":"example","timestampEpochMillis":12,"type":"OK_TO_FIRING"}`,
+		`{"dedupeKey":"example","timestampEpochMillis":12}`,
+		`{"dedupeKey":"example","timestampEpochMillis":13,"type":"REPEAT"}`,
+		`{"dedupeKey":"other","timestampEpochMillis":12,"type":"REPEAT"}`,
+		// The same characters, divided differently between the fields.
+		`{"dedupeKey":"example1","timestampEpochMillis":2,"type":"REPEAT"}`,
+		`{"dedupeKey":"example","timestampEpochMillis":1,"type":"2REPEAT"}`,
+	} {
+		id := event.ParseOCI([]byte(body)).SequenceID()
+		if id == "" {
+			t.Errorf("%s has no sequence ID", body)
+		}
+		if other, ok := seen[id]; ok {
+			t.Errorf("%s and %s have the same sequence ID", other, body)
+		}
+		seen[id] = body
+	}
+}
+
+// Without a risk level that the relay knows, a problem is silent, but its text shows the level.
+func TestCloudGuardRiskThatIsNotKnown(t *testing.T) {
+	formatter, _ := event.NewFormatter("en", time.UTC)
+	for details, risk := range map[string]string{
+		`{}`:                      "UNKNOWN",
+		`{"riskLevel":""}`:        "UNKNOWN",
+		`{"riskLevel":null}`:      "UNKNOWN",
+		`{"riskLevel":"example"}`: "EXAMPLE",
+	} {
+		body := `{"eventType":"com.oraclecloud.cloudguard.problemdetected","data":{"resourceName":"example","additionalDetails":` + details + `}}`
+		want := event.Message{
+			Source: "cloud-guard", Title: "INFO · example", Tag: "information_source", Priority: 2,
+			Text: "problem: example\nsource: OCI Cloud Guard · risk: " + risk + " · event: detected",
+		}
+		if got := formatter.FromOCI(event.ParseOCI([]byte(body)), nil); got != want {
+			t.Errorf("%s: got %+v\nwant %+v", details, got, want)
 		}
 	}
 }

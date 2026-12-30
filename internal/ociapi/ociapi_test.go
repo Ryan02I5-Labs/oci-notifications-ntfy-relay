@@ -85,6 +85,42 @@ func TestSilentServices(t *testing.T) {
 	})
 }
 
+// answer is a service that gives every request the same body.
+type answer string
+
+func (a answer) RoundTrip(request *http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: http.StatusOK, Request: request, Body: io.NopCloser(strings.NewReader(string(a))),
+		Header: http.Header{"Content-Type": {"application/json"}},
+	}, nil
+}
+
+// Anyone can sign a request with an empty key, so a secret without a value must be an error.
+func TestSecretWithoutAValue(t *testing.T) {
+	identity := newIdentity(t)
+	for name, test := range map[string]struct{ body, want string }{
+		"empty":        {`{"secretBundleContent":{"contentType":"BASE64","content":""}}`, "secret name is empty"},
+		"white space":  {`{"secretBundleContent":{"contentType":"BASE64","content":"IAo="}}`, "secret name is empty"},
+		"not base64":   {`{"secretBundleContent":{"contentType":"BASE64","content":"example!"}}`, "secret name is not valid base64"},
+		"no content":   {`{"secretBundleContent":{"contentType":"BASE64"}}`, "secret name has no base64 content"},
+		"another type": {`{"secretBundleContent":{"contentType":"EXAMPLE","content":"dG9waWM="}}`, "secret name has no base64 content"},
+		"no bundle":    {`{"secretId":"id"}`, "secret name has no base64 content"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			client, err := New(identity, "vault", answer(test.body), slog.New(slog.DiscardHandler))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The whole error is compared because it must not contain the value.
+			if value, err := client.Secret(ctx, "name"); value != "" || err == nil || err.Error() != test.want {
+				t.Errorf("got %q, %v, want the error %q", value, err, test.want)
+			}
+		})
+	}
+}
+
 func TestSecretRetries(t *testing.T) {
 	identity := newIdentity(t)
 	for name, test := range map[string]struct {
