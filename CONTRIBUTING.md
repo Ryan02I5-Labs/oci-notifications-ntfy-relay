@@ -31,7 +31,8 @@ requests the automated review, so both can take a while to start.
 A pull request is merged when:
 
 - CI passes: the image build with its unit tests on `linux/amd64` and
-  `linux/arm64`, the Go checks, and CodeQL analysis;
+  `linux/arm64`, the Go checks, the test of the Go image with an ntfy server, the
+  security check of the workflows, and CodeQL analysis;
 - automated code review has no unresolved P0 or P1 findings (it labels each finding
   P0, P1 or P2, from most to least severe; a P2 alone does not hold back a merge);
 - review conversations are resolved.

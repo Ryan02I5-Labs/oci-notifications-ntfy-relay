@@ -20,12 +20,20 @@ ntfy token add --label=oci-relay oci-relay
 ```
 
 The user is limited to this topic only if the server's `auth-default-access` is `deny-all`.
-The default, `read-write`, opens every topic without an access entry to everyone.
+The default, `read-write`, opens every topic without an access entry to everyone. With
+`deny-all`, the user that you sign in with on your phone needs access too, or no message
+appears there:
+
+```bash
+ntfy access <your-user> <topic> read-only
+```
 
 On ntfy.sh you cannot add users to the server. Sign up for a separate account that only the
 relay uses, and create the token in the web app's
 [Account section](https://docs.ntfy.sh/publish/#access-tokens). If you reserve the topic,
-reserve it with that account.
+reserve it with that account; if others cannot read it then, sign in with the same account on
+your phone. Without a reservation, anyone who knows the topic can read it, so choose a
+[name that cannot be guessed](https://docs.ntfy.sh/publish/#picking-a-topic).
 
 ## Get the image into Container Registry
 
@@ -40,7 +48,8 @@ published release, so it also moves to a new major version; deploy a full versio
 
 Each release image has a build provenance
 [attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
-Verify it, then copy the image by digest. The password for `docker login` is an
+Verify it with the [GitHub CLI](https://cli.github.com/), then copy the image by digest. The
+password for `docker login` is an
 [auth token](https://docs.oracle.com/en-us/iaas/Content/Registry/Tasks/registrypushingimagesusingthedockercli.htm),
 and a federated user logs in as `<namespace>/<domain-name>/<username>`:
 
