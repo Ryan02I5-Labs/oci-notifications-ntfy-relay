@@ -96,6 +96,9 @@ event by its `eventID`. It publishes a hash of that identity as the ntfy
 Before publishing, it reads the topic's cached messages from the last 3 hours and skips the
 message when the sequence ID is already there. Limits:
 
+- The ntfy server must be [v2.16.0](https://docs.ntfy.sh/releases/#ntfy-server-v2160) or
+  later, the first version with sequence IDs. An older server ignores them: messages arrive,
+  but duplicates are not skipped.
 - The ntfy token needs read access, and the ntfy server must cache messages. If the check
   fails, the relay publishes anyway: a duplicate is better than a lost alert.
 - Two deliveries at the same moment can both pass the check.

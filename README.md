@@ -92,16 +92,21 @@ how to write alarm texts that read well on a phone.
 You need an OCI Functions application, a Container Registry (OCIR) repository in
 the same region, an OCI Vault, a Notifications topic, and an ntfy server that the
 function can reach over HTTPS; from a private subnet, a server on the internet needs a
-[NAT gateway](docs/deploy.md#create-the-function). The commands use Docker with Buildx, the
+[NAT gateway](docs/deploy.md#create-the-function). The
+[duplicate check](docs/messages.md#duplicate-deliveries) needs ntfy v2.16.0 or later. The commands use Docker with Buildx, the
 [OCI CLI](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/cliconcepts.htm) and
 the [Fn CLI](https://github.com/fnproject/cli) with a
 [context for your compartment](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionscreatefncontext.htm).
 
 1. **Store two secrets in OCI Vault:** the ntfy topic (here `ntfy-alert-topic`) and
-   an ntfy access token with read and write access to it (here
-   `ntfy-function-relay-token`).
+   an ntfy access token (here `ntfy-function-relay-token`). A token has
+   [full access to its user's account](https://docs.ntfy.sh/config/#access-tokens), so
+   [create a separate ntfy user](docs/deploy.md#create-the-ntfy-token) that can only read
+   and write this topic.
 
-2. **Copy the release image** to OCIR, because OCI Functions runs images from there.
+2. **Copy the release image** to OCIR, because OCI Functions runs images from there. To
+   check where it comes from first, see
+   [Verify the release image](docs/deploy.md#verify-the-release-image).
    The password is an
    [auth token](https://docs.oracle.com/en-us/iaas/Content/Registry/Tasks/registrypushingimagesusingthedockercli.htm);
    a federated user logs in as `<namespace>/<domain-name>/<username>`:
@@ -127,7 +132,9 @@ the [Fn CLI](https://github.com/fnproject/cli) with a
    ```
 
 4. **Add the IAM policies.** Create a dynamic group with the rule
-   `ALL {resource.type = 'fnfunc', resource.id = '<function-ocid>'}` and this policy:
+   `ALL {resource.type = 'fnfunc', resource.id = '<function-ocid>'}` and this policy. For a
+   group outside the Default identity domain, see
+   [IAM policies](docs/deploy.md#iam-policies):
 
    ```text
    Allow service FaaS to use virtual-network-family in compartment id <network-compartment-ocid>
@@ -153,7 +160,7 @@ the [Fn CLI](https://github.com/fnproject/cli) with a
    work: if nothing arrives, publish the message again after that, then see
    [Troubleshooting](docs/deploy.md#troubleshooting).
 
-The [deployment guide](docs/deploy.md) covers image verification, CPU
+The [deployment guide](docs/deploy.md) covers the ntfy token, image verification, CPU
 architectures, OSMH and Cloud Guard events, HCP Terraform and troubleshooting.
 
 ## Configuration
@@ -182,12 +189,14 @@ Set these as function configuration keys:
 - Release images carry a build provenance attestation that you can
   [verify](docs/deploy.md#verify-the-release-image).
 
-Report a vulnerability privately as described in [SECURITY.md](SECURITY.md).
+[SECURITY.md](SECURITY.md) describes whom the relay trusts, what it does not protect
+against, and how to report a vulnerability privately.
 
-## Upgrading to 2.0.0
+## Upgrading
 
-Version 2.0.0 removed the `/alertmanager` route, Cloudflare Access support and three
-configuration keys. Read the [upgrade guide](docs/upgrading.md) before you move from 1.x.
+The [upgrade guide](docs/upgrading.md) shows how to update a deployed function and how to
+roll back. Read it before you move from 1.x: version 2.0.0 removed the `/alertmanager`
+route, Cloudflare Access support and three configuration keys.
 
 ## Help and contributing
 
