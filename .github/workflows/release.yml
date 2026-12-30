@@ -181,6 +181,11 @@ jobs:
           DIGEST: ${{ needs.publish.outputs.digest }}
           TAGS: ${{ needs.publish.outputs.tags }}
         run: |
+          # A release tag that is not a semantic version gives no image tags.
+          if [[ -z "$TAGS" ]]; then
+            echo "::error::${GITHUB_REF_NAME} gives no image tags"
+            exit 1
+          fi
           mapfile -t tags <<< "$TAGS"
           docker buildx imagetools create "${tags[@]/#/--tag=}" "${IMAGE}@${DIGEST}"
           for tag in "${tags[@]}"; do
