@@ -40,7 +40,8 @@ func (f Formatter) cloudGuard(payload object) Message {
 	case risk == "CRITICAL":
 		rank = critical
 	case risk == "HIGH":
-		rank = warning
+		// Nothing failed, so the title does not say ERROR.
+		rank, word = failure, f.t("HIGH RISK")
 	}
 
 	lines := []string{

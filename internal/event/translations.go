@@ -7,7 +7,9 @@ var translations = map[string]map[string]string{
 	"zh-Hans": {
 		// Titles
 		"CRITICAL":                   "紧急",
+		"ERROR":                      "错误",
 		"WARNING":                    "警告",
+		"HIGH RISK":                  "高风险",
 		"RESOLVED":                   "已恢复",
 		"INFO":                       "提示",
 		"COMPLETED":                  "已完成",
@@ -21,7 +23,6 @@ var translations = map[string]map[string]string{
 		": ": "：",
 		", ": "，",
 		// Other severities and risk levels
-		"ERROR":  "错误",
 		"HIGH":   "高",
 		"MEDIUM": "中",
 		"LOW":    "低",

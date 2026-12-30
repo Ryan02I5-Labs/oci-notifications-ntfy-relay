@@ -26,6 +26,8 @@ ENVIRONMENT = {
     "OCI_VAULT_ID": "example-vault",
     "TZ": "UTC",
 }
+# func.py has other priorities; test_func.py covers them.
+GO_ONLY = {"osmh-reboot-failed"}
 RESULTS = {200: "ok", 401: "unauthorized", 500: "failed"}
 REQUIRED = {"why", "ntfy", "result"}
 OPTIONAL = {"env", "gateway", "osmh", "payload", "body"}
@@ -97,7 +99,7 @@ class ContractTests(unittest.TestCase):
     maxDiff = None
 
     def test_cases(self):
-        paths = sorted(CASES.glob("*.json"))
+        paths = sorted(path for path in CASES.glob("*.json") if path.stem not in GO_ONLY)
         self.assertTrue(paths, "no contract cases found")
         for path in paths:
             with self.subTest(case=path.stem):

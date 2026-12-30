@@ -142,15 +142,16 @@ func TestLevels(t *testing.T) {
 		priority               int
 	}{
 		{alarm, "CRITICAL", "OK_TO_FIRING", "CRITICAL", "紧急", "rotating_light", 5},
-		{alarm, "ERROR", "OK_TO_FIRING", "CRITICAL", "紧急", "rotating_light", 5},
-		{alarm, "ERROR", "REPEAT", "CRITICAL", "紧急", "rotating_light", 5},
-		{alarm, "WARNING", "OK_TO_FIRING", "WARNING", "警告", "warning", 4},
+		{alarm, "ERROR", "OK_TO_FIRING", "ERROR", "错误", "rotating_light", 4},
+		{alarm, "ERROR", "REPEAT", "ERROR", "错误", "rotating_light", 4},
+		{alarm, "WARNING", "OK_TO_FIRING", "WARNING", "警告", "warning", 3},
 		{alarm, "INFO", "OK_TO_FIRING", "INFO", "提示", "information_source", 2},
 		{alarm, "CRITICAL", "FIRING_TO_OK", "RESOLVED", "已恢复", "white_check_mark", 2},
 		{alarm, "CRITICAL", "OK", "RESOLVED", "已恢复", "white_check_mark", 2},
 		{alarm, "CRITICAL", "RESET", "RESET", "已结束（无数据）", "information_source", 3},
+		{alarm, "INFO", "RESET", "RESET", "已结束（无数据）", "information_source", 2},
 		{cloudGuard, "CRITICAL", "problemdetected", "CRITICAL", "紧急", "rotating_light", 5},
-		{cloudGuard, "HIGH", "problemdetected", "WARNING", "警告", "warning", 4},
+		{cloudGuard, "HIGH", "problemdetected", "HIGH RISK", "高风险", "rotating_light", 4},
 		{cloudGuard, "LOW", "problemdetected", "INFO", "提示", "information_source", 2},
 		{cloudGuard, "HIGH", "problemremediated", "RESOLVED", "已解决", "white_check_mark", 2},
 		{cloudGuard, "HIGH", "problemdismissed", "DISMISSED", "已忽略", "white_check_mark", 2},
@@ -188,14 +189,14 @@ func TestOSMHLevels(t *testing.T) {
 		priority int
 	}{
 		"createevent.exploitattempt": {"CRITICAL", 5},
-		"createevent.kernelcrash":    {"WARNING", 4},
-		"createevent.kerneloops":     {"WARNING", 4},
+		"createevent.kernelcrash":    {"ERROR", 4},
+		"createevent.kerneloops":     {"ERROR", 4},
 		"createevent.managementstation.setmanagementstationhealthstate.healthy":     {"INFO", 3},
-		"createevent.managementstation.setmanagementstationhealthstate.unavailable": {"WARNING", 4},
-		"createevent.managementstation.setmanagementstationhealthstate.unhealthy":   {"WARNING", 4},
-		"createevent.reboot.rebootfailed":                                           {"WARNING", 4},
+		"createevent.managementstation.setmanagementstationhealthstate.unavailable": {"ERROR", 4},
+		"createevent.managementstation.setmanagementstationhealthstate.unhealthy":   {"ERROR", 4},
+		"createevent.reboot.rebootfailed":                                           {"ERROR", 4},
 		"createevent.softwareupdate.updatesecurity":                                 {"INFO", 2},
-		"createevent.sysadmin.failed":                                               {"WARNING", 4},
+		"createevent.sysadmin.failed":                                               {"ERROR", 4},
 		"createevent.example":                                                       {"INFO", 3},
 	} {
 		body := `{"eventType":"com.oraclecloud.osmh.` + kind + `","data":{"resourceName":"example-worker"}}`
@@ -226,7 +227,7 @@ func TestOCIEvents(t *testing.T) {
 		"budget alert without a resource name": {
 			body: `{"eventType":"com.oraclecloud.budgets.createtriggeredalert","data":{"additionalDetails":{"budgetId":"example-budget"}}}`,
 			want: event.Message{
-				Source: "events", Tag: "warning", Priority: 4,
+				Source: "events", Tag: "warning", Priority: 3,
 				Title: "WARNING · budgets.createtriggeredalert",
 				Text:  "source: OCI Event · event: budgets.createtriggeredalert\nbudgetId: example-budget",
 			},
@@ -234,8 +235,8 @@ func TestOCIEvents(t *testing.T) {
 		"without data": {
 			body: `{"eventType":"com.oraclecloud.databaseservice.dbsystem.critical"}`,
 			want: event.Message{
-				Source: "events", Tag: "warning", Priority: 4,
-				Title: "WARNING · databaseservice.dbsystem.critical",
+				Source: "events", Tag: "rotating_light", Priority: 4,
+				Title: "ERROR · databaseservice.dbsystem.critical",
 				Text:  "source: OCI Event · event: databaseservice.dbsystem.critical",
 			},
 		},
@@ -251,10 +252,10 @@ func TestOCIEvents(t *testing.T) {
 func TestOCIEventLevels(t *testing.T) {
 	formatter, _ := event.NewFormatter("en", time.UTC)
 	for kind, want := range map[string]int{
-		"aiservicespeech.failedtranscriptionjob":         4,
+		"aiservicespeech.failedtranscriptionjob":         3,
 		"computeapi.instancefailed":                      4,
-		"computeapi.instancepreemptionaction":            4,
-		"computeapi.schedulemaintenance":                 4,
+		"computeapi.instancepreemptionaction":            3,
+		"computeapi.schedulemaintenance":                 3,
 		"databaseservice.dbnode.critical":                4,
 		"disasterrecovery.createfailoverdrplanexecution": 3,
 	} {

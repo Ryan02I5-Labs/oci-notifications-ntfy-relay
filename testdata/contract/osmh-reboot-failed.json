@@ -1,5 +1,5 @@
 {
-  "why": "A failed job is a warning, even on an instance with nothing to update.",
+  "why": "A failed job is an error, even on an instance with nothing to update.",
   "payload": {
     "eventType": "com.oraclecloud.osmh.createevent.reboot.rebootfailed",
     "cloudEventsVersion": "0.1",
@@ -45,10 +45,10 @@
       "call": "POST /",
       "json": {
         "topic": "example-topic",
-        "title": "WARNING · example-worker: createevent.reboot.rebootfailed",
+        "title": "ERROR · example-worker: createevent.reboot.rebootfailed",
         "message": "updates: 0 total, 0 security\nsource: OCI OS Management Hub · object: example-worker · event: createevent.reboot.rebootfailed · time: 2026-10-30 10:00:00 UTC · os: Oracle Linux Server 9 · reboot_required: no\nnext_hop: review this managed instance in OCI OS Management Hub before scheduling maintenance.",
         "tags": [
-          "warning"
+          "rotating_light"
         ],
         "priority": 4,
         "sequence_id": "oci-48eb99fb8d8758886cf3368b66fffbdd052e66dd"

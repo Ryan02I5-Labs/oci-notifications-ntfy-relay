@@ -99,12 +99,12 @@ func osmhLevel(kind string) level {
 	case "createevent.kerneloops",
 		"createevent.managementstation.setmanagementstationhealthstate.unavailable",
 		"createevent.managementstation.setmanagementstationhealthstate.unhealthy":
-		return warning
+		return failure
 	}
 	switch {
 	case strings.Contains(kind, "crash"), strings.Contains(kind, "fail"), strings.Contains(kind, "error"):
 		// Also catches failures that Oracle adds later.
-		return warning
+		return failure
 	case osmhLabels[kind] != "":
 		return info
 	default:

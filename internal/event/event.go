@@ -20,14 +20,16 @@ const (
 	info
 	done
 	waiting
-	failed // A failure that can wait until the morning.
-	warning
+	warning // Needs a look, but can wait until the morning.
+	failure
 	critical
 )
 
 // levels holds what ntfy shows for a level. The tag is an emoji in front of the title
 // (https://docs.ntfy.sh/publish/#tags-emojis). Priority 2 is silent and 3 is the default; 4
-// and 5 are more intrusive (https://docs.ntfy.sh/publish/#message-priority).
+// and 5 are more intrusive (https://docs.ntfy.sh/publish/#message-priority). The last three and
+// info are the severities of an OCI alarm
+// (https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-format.htm).
 var levels = [...]struct {
 	tag, word string
 	priority  int
@@ -36,8 +38,8 @@ var levels = [...]struct {
 	info:     {"information_source", "INFO", 2},
 	done:     {"white_check_mark", "RESOLVED", 2},
 	waiting:  {"hourglass_flowing_sand", "NEEDS CONFIRMATION", 2},
-	failed:   {"warning", "WARNING", 3},
-	warning:  {"warning", "WARNING", 4},
+	warning:  {"warning", "WARNING", 3},
+	failure:  {"rotating_light", "ERROR", 4},
 	critical: {"rotating_light", "CRITICAL", 5},
 }
 

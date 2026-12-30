@@ -31,19 +31,15 @@ func (f Formatter) alarm(payload object, raw string) Message {
 
 	recovered := kind == "OK" || kind == "FIRING_TO_OK"
 	// RESET ends an alarm because its metric stopped reporting. The resource needs a check,
-	// so it ranks below a firing alarm but is not silent like a recovery.
+	// so it is not silent like a recovery, unless the alarm was silent too.
 	reset := kind == "RESET"
 
-	rank := warning
+	rank := alarmLevel(severity)
 	switch {
 	case recovered:
 		rank = done
-	case reset:
+	case reset && rank != info:
 		rank = notice
-	case severity == "INFO":
-		rank = info
-	case severity == "CRITICAL", severity == "ERROR":
-		rank = critical
 	}
 	word := f.t(levels[rank].word)
 	if reset {
@@ -85,6 +81,20 @@ func (f Formatter) alarm(payload object, raw string) Message {
 	message := f.message(rank, word, name, lines)
 	message.Click = click
 	return message
+}
+
+// alarmLevel returns the level of a firing alarm. Text that is not an alarm has no severity.
+func alarmLevel(severity string) level {
+	switch severity {
+	case "CRITICAL":
+		return critical
+	case "ERROR":
+		return failure
+	case "INFO":
+		return info
+	default:
+		return warning
+	}
 }
 
 func (f Formatter) alarmType(kind string) string {

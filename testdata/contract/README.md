@@ -2,7 +2,8 @@
 
 Each JSON file describes one request to the relay, the calls it must make to
 ntfy and the result. `test_contract.py` runs them against `func.py`, and
-`internal/relay/contract_test.go` against the Go packages.
+`internal/relay/contract_test.go` against the Go packages. `test_contract.py` skips the
+cases that only the Go packages pass (`GO_ONLY`).
 
 | Field | Meaning |
 |---|---|
