@@ -326,7 +326,7 @@ func TestPublishDoesNotRetryWhatCannotSucceed(t *testing.T) {
 		defer cancel()
 		for _, code := range []int{302, 400, 401, 403, 404, 413} {
 			s := statuses(code, 200)
-			// Without a location, the HTTP client would not follow a redirect anyway.
+			// Without a location, an HTTP client would not follow a redirect anyway.
 			s.replies[0].Header = http.Header{"Location": {"https://other.example.com/"}}
 			err := s.client().Publish(ctx, message, "")
 			if status, ok := errors.AsType[*statusError](err); !ok || status.Code != code || len(s.calls) != 1 {
@@ -399,5 +399,12 @@ func TestErrorsDoNotNameTheTopic(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), "example-t") {
 			t.Errorf("got %v", err)
 		}
+	}
+	// http.Client puts an address that it cannot parse into its error.
+	s := statuses(302)
+	s.replies[0].Header = http.Header{"Location": {"https://ntfy.example.com:port/example-topic/json"}}
+	_, err := s.client().Published(t.Context(), "oci-1")
+	if status, ok := errors.AsType[*statusError](err); !ok || status.Code != 302 {
+		t.Errorf("got %v", err)
 	}
 }
