@@ -69,6 +69,66 @@ jobs:
           [ "${code}" = 52 ]
           grep --quiet 'missing configuration: OCI_VAULT_ID' "${RUNNER_TEMP}/go-function.log"
 
+  image:
+    # Calls the Go image with a real ntfy server behind it; test/image describes the setup.
+    name: Test the Go image with ntfy (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build the images
+        run: |
+          docker build --file go.Dockerfile --tag go-function .
+          docker build --file test/image/ntfy.Dockerfile --tag ntfy-server test/image
+
+      - name: Test
+        # The test stands in for HTTPS services, so it needs port 443 without being root
+        # (https://docs.kernel.org/networking/ip-sysctl.html).
+        run: |
+          sudo sysctl --write net.ipv4.ip_unprivileged_port_start=443
+          go test -tags image -count=1 -v ./test/image
+
+  go-arm64:
+    # OCI Functions can run the image on both architectures. This is a job of its own because a
+    # matrix would rename the required check "Go checks".
+    name: Go tests (linux/arm64)
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: go test -race -shuffle=on ./...
+
   go:
     name: Go checks
     runs-on: ubuntu-24.04
@@ -92,7 +152,17 @@ jobs:
           go -C tools mod tidy -diff
 
       - name: Test
-        run: go test -race ./...
+        run: go test -race -shuffle=on -coverprofile="${RUNNER_TEMP}/coverage.out" ./... | tee "${RUNNER_TEMP}/test.log"
+
+      - name: Summarize the coverage
+        run: |
+          {
+            echo '### Go test coverage'
+            echo '```'
+            grep 'coverage:' "${RUNNER_TEMP}/test.log"
+            go tool cover -func="${RUNNER_TEMP}/coverage.out" | tail -n 1
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Install golangci-lint
         uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
@@ -102,4 +172,4 @@ jobs:
           install_args: golangci-lint
 
       - name: Lint
-        run: golangci-lint run
+        run: golangci-lint run --build-tags image
