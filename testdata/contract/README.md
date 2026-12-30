@@ -1,8 +1,8 @@
 # Contract cases
 
 Each JSON file describes one request to the relay, the calls it must make to
-ntfy and the result. `test_contract.py` runs them against `func.py`, and
-`internal/relay/contract_test.go` against the Go packages.
+ntfy and the result. `internal/relay/contract_test.go` runs all of them, and
+`test/image` uses some to call the function's image.
 
 | Field | Meaning |
 |---|---|
@@ -17,7 +17,7 @@ ntfy and the result. `test_contract.py` runs them against `func.py`, and
 A `reply` has a `status` and either no body, one object in `json`, or one object
 per line in `messages`.
 
-The Go test differs from the listed calls in two ways:
+The test differs from the listed calls in two ways:
 
 - The relay adds a random `sequence_id` to a message that has none. Where a case
   lists no `sequence_id`, the test checks that there is one and leaves it out of
@@ -26,7 +26,7 @@ The Go test differs from the listed calls in two ways:
   without a body, the test answers with a published message.
 
 The secrets are `example-topic`, `example-token` and `example-hcp-key`. The
-runner also checks that calls carry the token and that no secret is logged.
+test also checks that calls carry the token and that no secret is logged.
 
 Build cases from the fields in the vendor's documentation, with invented values.
 Never paste a real notification.

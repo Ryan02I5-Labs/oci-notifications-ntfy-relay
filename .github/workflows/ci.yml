@@ -5,8 +5,8 @@ on:
   # GitHub's merge queue runs the required checks on its temporary branch
   # (https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue).
   merge_group:
-  # The queue has already tested the commit that it pushes to main, so `smoke` and `image` skip
-  # that push. The Go jobs run again because other branches can restore only the caches of main
+  # The queue has already tested the commit that it pushes to main, so `image` skips that
+  # push. The Go jobs run again because other branches can restore only the caches of main
   # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
   push:
     branches:
@@ -27,35 +27,11 @@ defaults:
     shell: bash
 
 jobs:
-  smoke:
-    # Builds the image and runs the unit tests inside it on a native runner per
-    # platform (no QEMU). Oracle makes verifying both architectures the image
-    # owner's job ("Specifying the Compute Architecture on Which to Run Functions").
-    name: Smoke test image (${{ matrix.platform }})
-    if: github.ref != 'refs/heads/main'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux/amd64
-            runner: ubuntu-24.04
-          - platform: linux/arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    permissions:
-      contents: read
-    timeout-minutes: 15
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Build and test the image
-        run: docker build --target test .
-
   image:
-    # Calls the Go image with a real ntfy server behind it; test/image describes the setup.
+    # Calls the function's image with a real ntfy server behind it; test/image describes the setup.
+    # It runs on a native runner per platform, because Oracle asks image owners to check a function
+    # on both architectures
+    # (https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsspecifyingcomputearchitectures.htm).
     name: Test the Go image with ntfy (${{ matrix.platform }})
     if: github.ref != 'refs/heads/main'
     strategy:
@@ -85,10 +61,10 @@ jobs:
 
       - name: Build the images
         run: |
-          docker build --file go.Dockerfile --build-arg VERSION --tag go-function .
+          docker build --build-arg VERSION --tag go-function .
           docker build --file test/image/ntfy.Dockerfile --tag ntfy-server test/image
 
-      - name: Check that the Go image has CA certificates
+      - name: Check that the image has CA certificates
         # The test below replaces them with its own.
         run: |
           container="$(docker create go-function)"

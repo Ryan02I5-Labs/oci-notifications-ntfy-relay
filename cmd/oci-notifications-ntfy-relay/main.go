@@ -25,7 +25,7 @@ import (
 	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/relay"
 )
 
-// version is set at build time (go.Dockerfile).
+// version is set at build time (Dockerfile).
 var version = "dev"
 
 type publisher interface {

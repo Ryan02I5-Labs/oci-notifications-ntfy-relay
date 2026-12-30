@@ -1,29 +1,21 @@
-# Official Fn Project Python images, pinned by multi-arch index digest
-# (linux/amd64 and linux/arm64). Dependabot updates the digests.
-FROM fnproject/python:3.12-dev@sha256:e956fadcbd7703d9fb8092e1964de0f44fe93f132a8c294414bde5ffc417699e AS build-stage
+# Cross-compiled, so building for another architecture needs no emulation
+# (https://docs.docker.com/build/building/multi-platform/#cross-compilation).
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS build
+ARG TARGETOS TARGETARCH
+# OCI Functions runs every container as this user
+# (https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsrunningasunprivileged.htm).
+RUN groupadd --gid 1000 fn && useradd --uid 1000 --gid fn fn
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd cmd
+COPY internal internal
+ARG VERSION=dev
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -X main.version=$VERSION" -o /out/func ./cmd/oci-notifications-ntfy-relay
 
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+COPY --from=build /etc/passwd /etc/group /etc/
 WORKDIR /function
-COPY requirements.txt /function/
-RUN python3.12 -m pip install --no-cache-dir --index-url https://pypi.org/simple --target /python/ --require-hashes -r requirements.txt && \
-    test -x /python/bin/fdk
-
-COPY func.py /function/
-
-FROM fnproject/python:3.12@sha256:a51e9a800571837471de03253d4100f05d8dbd6f5a6a22e2118854cbe75b1163 AS runtime
-
-WORKDIR /function
-COPY --from=build-stage /python /python
-COPY --from=build-stage /function /function
-ENV PYTHONPATH=/function:/python
-ENTRYPOINT ["/python/bin/fdk", "/function/func.py", "handler"]
-
-# `docker build --target test .` runs the unit tests against the packages and the
-# interpreter the released image ships
-# (https://docs.docker.com/build/building/multi-stage/#stop-at-a-specific-build-stage).
-FROM runtime AS test
-COPY test_func.py test_contract.py /function/
-COPY testdata /function/testdata
-RUN python3.12 -m unittest test_func test_contract
-
-# Last stage, so a build without --target produces the function image.
-FROM runtime
+COPY --from=build /out/func ./
+USER fn
+ENTRYPOINT ["./func"]
