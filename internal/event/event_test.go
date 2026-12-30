@@ -83,6 +83,21 @@ func TestLongTextKeepsTheOtherLines(t *testing.T) {
 	}
 }
 
+func TestLongUnrecognizedMessageShowsThatItWasCut(t *testing.T) {
+	formatter, _ := event.NewFormatter("en", time.UTC)
+	raw := strings.Repeat("a", 4096)
+	oci := formatter.FromOCI(event.ParseOCI([]byte(raw)), nil)
+	hcp, err := formatter.FromHCP([]byte(`{"other":"` + raw + `"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, got := range map[string]string{"OCI": oci.Text, "HCP Terraform": hcp.Text} {
+		if len(got) != 4095 || !strings.Contains(got, "a…") {
+			t.Errorf("%s: got %d bytes that end in %q", name, len(got), got[max(0, len(got)-20):])
+		}
+	}
+}
+
 func TestInvalidCharactersCountAsWhatNtfyReceives(t *testing.T) {
 	formatter, _ := event.NewFormatter("en", time.UTC)
 	got := formatter.FromOCI(event.ParseOCI([]byte(strings.Repeat("a\xff", 4096))), nil).Text

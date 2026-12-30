@@ -56,13 +56,3 @@ func trimPrefixFold(value, prefix string) string {
 	}
 	return strings.TrimSpace(value)
 }
-
-func firstRunes(value string, limit int) string {
-	for i := range value {
-		if limit == 0 {
-			return value[:i]
-		}
-		limit--
-	}
-	return value
-}
