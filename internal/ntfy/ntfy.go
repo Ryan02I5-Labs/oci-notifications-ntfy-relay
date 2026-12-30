@@ -136,7 +136,7 @@ func (c *Client) Published(ctx context.Context, sequenceID string) (bool, error)
 		}
 	}
 	if err := lines.Err(); err != nil {
-		return false, withoutURL(err)
+		return false, err
 	}
 	if !complete {
 		return false, errSearch
@@ -273,15 +273,12 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 		return nil, errRequest
 	}
 	request.Header.Set("Authorization", "Bearer "+c.Token)
-	client := http.Client{
-		Transport: c.transport(),
-		// A redirect means that the host is wrong. Following it could turn the POST into a GET
-		// and report a message that was never published.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	response, err := client.Do(request)
+	// Not http.Client, which follows redirects and puts URLs into its errors. A redirect means that
+	// the host is wrong; following it could turn the POST into a GET and report a message that was
+	// never published. The URL of a search contains the topic, and so can the address of a redirect.
+	response, err := c.transport().RoundTrip(request)
 	if err != nil {
-		return nil, withoutURL(err)
+		return nil, err
 	}
 	if response.StatusCode/100 != 2 {
 		defer func() { _ = response.Body.Close() }()
@@ -340,14 +337,6 @@ func mayHaveArrived(err error) bool {
 // together do not retry together.
 func jitter(pause time.Duration) time.Duration {
 	return pause/2 + rand.N(pause/2) //nolint:gosec // Spreads load; it protects nothing.
-}
-
-// withoutURL drops the URL that net/http puts into its errors, because its path is the topic.
-func withoutURL(err error) error {
-	if wrapped, ok := errors.AsType[*url.Error](err); ok {
-		return wrapped.Err
-	}
-	return err
 }
 
 // marshal adds the optional fields that have a value and returns the JSON. HTML escaping is

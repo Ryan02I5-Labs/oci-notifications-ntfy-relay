@@ -140,8 +140,19 @@ func startWith(t *testing.T, protocol, token string, react func(attempt int) rea
 		"--env", "NTFY_TOPIC_SECRET_NAME=topic-name", "--env", "NTFY_TOKEN_SECRET_NAME=token-name",
 		"--env", "HCP_TERRAFORM_NOTIFICATION_SECRET_NAME=hcp-name",
 		"--env", "NTFY_LANGUAGE=en", "--env", "TZ=UTC",
+		// Makes OCI's SDK log its responses, which contain the secrets, unless the relay prevents it.
+		"--env", "OCI_GO_SDK_DEBUG=v",
 	)
 	t.Cleanup(func() {
+		_, logs, err := docker("logs", b.container)
+		if err != nil {
+			t.Errorf("read the function's logs: %v", err)
+		}
+		for _, secret := range []string{topic, b.token, hcpKey} {
+			if strings.Contains(logs, secret) || strings.Contains(logs, base64.StdEncoding.EncodeToString([]byte(secret))) {
+				t.Errorf("the function logged %s", secret)
+			}
+		}
 		if state, errs, _ := docker("inspect", "--format", "running={{.State.Running}} oom={{.State.OOMKilled}}", b.container); state != "running=true oom=false" {
 			t.Errorf("the function did not survive the test: %s %s", state, errs)
 		}

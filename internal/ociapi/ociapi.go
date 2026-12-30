@@ -24,6 +24,17 @@ const (
 	instanceTimeout = 10 * time.Second
 )
 
+// noLog replaces the SDK's logger. With OCI_GO_SDK_DEBUG=v, which the SDK's error messages
+// suggest, that one writes whole responses, and those contain the secrets
+// (https://github.com/oracle/oci-go-sdk/blob/v65.134.1/common/log.go).
+type noLog struct{}
+
+func (noLog) LogLevel() int { return 0 }
+
+func (noLog) Log(int, string, ...any) error { return nil }
+
+func init() { common.SetSDKLogger(noLog{}) }
+
 // Client calls OCI with one identity.
 type Client struct {
 	vaultID   string
