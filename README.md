@@ -143,8 +143,9 @@ the [Fn CLI](https://github.com/fnproject/cli) with a
    Allow dynamic-group <function-group> to read secret-bundles in compartment id <vault-compartment-ocid> where all {target.secret.name='ntfy-function-relay-token'}
    ```
 
-5. **Subscribe the function to your topic and send a test message.** Subscribe to the ntfy
-   topic in the [ntfy app](https://docs.ntfy.sh/subscribe/phone/) first. If you are not an
+5. **Subscribe the function to your topic and send a test message.** First add the ntfy
+   topic to the [ntfy app](https://docs.ntfy.sh/subscribe/phone/), with a user that
+   [may read it](docs/deploy.md#create-the-ntfy-token). If you are not an
    administrator, you need
    [`FN_INVOCATION`](https://docs.oracle.com/en-us/iaas/Content/Notification/Tasks/create-subscription-function.htm)
    on the function, which `use fn-invocation` grants, and access to the topic:

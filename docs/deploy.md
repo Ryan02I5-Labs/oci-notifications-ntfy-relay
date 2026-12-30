@@ -48,7 +48,8 @@ published release, so it also moves to a new major version; deploy a full versio
 
 Each release image has a build provenance
 [attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
-Verify it with the [GitHub CLI](https://cli.github.com/), then copy the image by digest. The password for `docker login` is an
+Verify it with the [GitHub CLI](https://cli.github.com/), then copy the image by digest. The
+password for `docker login` is an
 [auth token](https://docs.oracle.com/en-us/iaas/Content/Registry/Tasks/registrypushingimagesusingthedockercli.htm),
 and a federated user logs in as `<namespace>/<domain-name>/<username>`:
 
