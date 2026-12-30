@@ -89,6 +89,14 @@ func TestAlarmNamesItsResources(t *testing.T) {
 			"OK_TO_FIRING", `"notificationType":"Split messages per metric stream","totalMetricsFiring":4,"dimensions":[{"resourceDisplayName":"web-1"}]`, english,
 			"resource: web-1\nCPU high\nsource: OCI Alarm · state: OK_TO_FIRING",
 		},
+		"split message with its type outside the metadata": {
+			"OK_TO_FIRING", `"totalMetricsFiring":4,"dimensions":[{"resourceDisplayName":"web-1"}]}],"notificationType":"Split messages per metric stream","other":[{`, english,
+			"resource: web-1\nCPU high\nsource: OCI Alarm · state: OK_TO_FIRING",
+		},
+		"grouped message with its type outside the metadata": {
+			"OK_TO_FIRING", `"totalMetricsFiring":4,"dimensions":[{"resourceDisplayName":"web-1"}]}],"notificationType":"Grouped messages across metric streams","other":[{`, english,
+			"resource: web-1\nCPU high\nsource: OCI Alarm · state: OK_TO_FIRING · metric_streams: 4",
+		},
 		"display name before name": {
 			"OK_TO_FIRING", `"dimensions":[{"resourceName":"example-name","resourceDisplayName":"example display name"}]`, english,
 			"resource: example display name\nCPU high\nsource: OCI Alarm · state: OK_TO_FIRING",
