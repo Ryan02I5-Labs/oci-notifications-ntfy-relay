@@ -34,12 +34,14 @@ var translations = map[string]map[string]string{
 		"region":   "区域",
 		"time":     "时间",
 		"event":    "事件",
+		"resource": "资源",
 		"object":   "对象",
 		// OCI Alarm: message types, and the line in front of the text of an alarm that ended
 		"OK_TO_FIRING": "触发中",
 		"REPEAT":       "触发中（重复提醒）",
 		"The metric stopped reporting, so the alarm ended without a confirmed recovery. Check that the resource is healthy. Its text from when it fired:": "指标不再上报，告警自动结束，不代表问题已解决。请确认资源是否正常。以下是触发时的内容：",
-		"alarm_url": "查看告警",
+		"metric_streams": "指标流数量",
+		"alarm_url":      "查看告警",
 		// OCI OS Management Hub
 		"OSMH event":                      "OSMH 事件",
 		"Refresh software inventory":      "刷新软件清单",
@@ -73,7 +75,6 @@ var translations = map[string]map[string]string{
 		"resolved":       "已解决",
 		"risk":           "风险",
 		"UNKNOWN":        "未知",
-		"resource":       "资源",
 		"resource_type":  "资源类型",
 		"recommendation": "处理建议",
 		"compartment":    "区间",
