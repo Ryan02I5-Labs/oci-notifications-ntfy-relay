@@ -68,6 +68,8 @@ Check these before you upgrade:
 | HCP Terraform run that was canceled, when sent as `run:errored` | `CRITICAL`, priority 5 | `INFO`, priority 2 |
 | HCP Terraform policy that failed (`policy_soft_failed`), health assessment or check that failed | `INFO`, priority 2 | `WARNING`, priority 3 |
 | HCP Terraform automatic destroy run that could not be created | `INFO`, priority 2, without the reason | `WARNING`, priority 3, with the reason |
+| HCP Terraform automatic destroy run that failed | `INFO`, priority 2 | `WARNING`, priority 3 |
+| HCP Terraform automatic destroy run that finished | `INFO`, priority 2 | `COMPLETED`, priority 2, tag `white_check_mark` |
 | OSMH kernel oops, or a management station that is unavailable or unhealthy | `INFO`, priority 3 | `WARNING`, priority 4 |
 | [Other OCI events](messages.md#other-oci-events) | `WARNING · OCI notification`, priority 4, with the raw JSON | `INFO` with the event type and resource, priority 3; `WARNING`, priority 4, when the event reports a problem |
 
@@ -104,8 +106,12 @@ Update log searches and alarms that read the logs:
 - `architecture` is `amd64` or `arm64` instead of `x86_64` or `aarch64`, and `version` is new.
 - Every published message is logged by default, with its title. 2.x did that only with
   `LOG_LEVEL=DEBUG`. If titles are sensitive, limit who can read the logs.
+- `LOG_LEVEL=DEBUG` adds no entries. `prepared ntfy relay payload` is gone.
+- `source` replaces `formatter`, only in `published ntfy relay message`. Its values are
+  `monitoring`, `osmh`, `cloud-guard`, `events` and `hcp-terraform`.
 - `ntfy-relay handler error` keeps its text but has one field, `error`, instead of `stage`,
-  `error_type`, `exception_message`, `http_status` and the others.
+  `error_type`, `exception_message`, `http_status` and the others. Warnings about a failed
+  request give the reason in `error` too.
 - `skipped redelivered notification` has the `sequence_id` and no title.
 - The two texts about OSMH errata and package examples became
   `failed to enrich OSMH notification`.

@@ -70,8 +70,8 @@ HCP Terraform notification                 -> OCI API Gateway         -> relay -
 |---|---|
 | 5 | Critical: `CRITICAL` or `ERROR` alarms, critical Cloud Guard problems, OSMH exploit attempts. |
 | 4 | Warning: other firing alarms except `INFO`, high-risk Cloud Guard problems, OSMH failures, and other OCI events that report a problem. |
-| 3 | Failed HCP Terraform runs, policies and health assessments, an alarm that ended because its metric stopped reporting (`RESET`), and other OCI and OSMH events. |
-| 2 (silent) | Recoveries, finished runs, canceled runs, runs waiting for confirmation, and informational messages, including HCP Terraform drift. |
+| 3 | Failed HCP Terraform runs, policies and health assessments, an alarm that ended because its metric stopped reporting (`RESET`), other OCI events, and OSMH event types the relay does not know. |
+| 2 (silent) | Recoveries, finished runs, canceled runs, runs waiting for confirmation, routine OSMH events, and informational messages, including HCP Terraform drift. |
 
 See [Messages](docs/messages.md) for the layout, duplicate handling and
 how to write alarm texts that read well on a phone.

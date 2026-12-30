@@ -47,8 +47,8 @@ environment.
 
 - Go, standard library first. A new dependency needs a reason in the pull request, and
   `go mod tidy` must leave `go.mod` and `go.sum` unchanged.
-- The code passes `golangci-lint run`; [mise](https://mise.jdx.dev/) installs the pinned
-  version.
+- The code passes `golangci-lint run --build-tags image`; [mise](https://mise.jdx.dev/)
+  installs the pinned version.
 - Follow the existing style: small functions, and a link to the upstream documentation for any
   payload field or API behavior the code relies on.
 - Never log or return secret values (ntfy topic, tokens, access credentials);
@@ -61,13 +61,17 @@ environment.
 For a source that OCI Notifications delivers:
 
 1. Add a formatter to `internal/event`, as in `cloudguard.go`, and call it from `FromOCI` in
-   `oci.go`, before the check for other OCI events. It sets the title, the text and the level,
-   which decides the tag and the priority.
+   `oci.go`, before the check for other OCI events. The formatter sets the title, the text and
+   the level, which decides the tag and the priority. `FromOCI` sets `Source`, which the logs show.
 2. If messages of the source can be delivered twice, check that `SequenceID` finds its identity.
-3. Add the relay's own words to `translations.go`.
-4. If the message needs data from an OCI API, read it in `internal/ociapi`, and add the policy to
+3. Add the relay's own words with their `zh-Hans` translation to `translations.go`. If the code
+   translates a value that is not a literal, list its values in `translations_test.go`.
+4. If the message needs data from an OCI API, read it in `internal/ociapi`, add it to the `OCI`
+   interface and `FromOCI` in `internal/relay`, and let the contract cases answer the call
+   (`contractCase` and `network.RoundTrip` in `contract_test.go`). Add the policy to
    [IAM policies](docs/deploy.md#iam-policies).
-5. Add contract cases, and update the tables in `README.md` and `docs/messages.md`.
+5. Add contract cases, and update the tables in `README.md` and `docs/messages.md` and
+   [Connect the sources](docs/deploy.md#connect-the-sources).
 
 A source that calls through API Gateway also needs its own authentication. Every such request is
 treated as an HCP Terraform notification (`handle` in `cmd/oci-notifications-ntfy-relay/main.go`),
@@ -91,6 +95,7 @@ where they need Docker and
 ```bash
 docker build --tag go-function .
 docker build --file test/image/ntfy.Dockerfile --tag ntfy-server test/image
+sudo sysctl --write net.ipv4.ip_unprivileged_port_start=443
 go test -tags image -count=1 ./test/image
 ```
 

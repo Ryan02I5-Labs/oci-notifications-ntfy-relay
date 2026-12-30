@@ -17,7 +17,7 @@ Body:   <explanation>
 | `WARNING` | `warning` | 4 | Other firing alarms except `INFO`, plain text, Cloud Guard risk `HIGH`, OSMH crashes and failures, [other OCI events](#other-oci-events) that report a problem. |
 | `WARNING` | `warning` | 3 | HCP Terraform: errored runs, failed policies and health assessments, and automatic destroy runs that could not be created. |
 | `RESET` | `information_source` | 3 | An alarm that ended because its metric stopped reporting. |
-| `INFO` | `information_source` | 2 | Alarms with severity `INFO`, other Cloud Guard problems, routine OSMH events, canceled HCP Terraform runs, and other HCP Terraform notifications such as `assessment:drifted`. |
+| `INFO` | `information_source` | 2 | Alarms with severity `INFO`, other Cloud Guard problems and events, routine OSMH events, canceled HCP Terraform runs, and other HCP Terraform notifications such as `assessment:drifted`. |
 | `INFO` | `information_source` | 3 | Other OCI events, and OSMH event types the relay does not know. |
 | `NEEDS CONFIRMATION` | `hourglass_flowing_sand` | 2 | HCP Terraform runs that wait for a confirmation or a policy override. |
 | `RESOLVED` | `white_check_mark` | 2 | Recovered alarms, remediated Cloud Guard problems. |

@@ -239,8 +239,8 @@ token are never logged. `version` in each line is the release that runs.
    | Output | Meaning |
    |---|---|
    | `{"ok":true}` | ntfy confirmed the message. If you do not see it, check the topic in the Vault secret and your ntfy subscription. |
-   | `Error invoking function. status: 502 ...` | Usually the relay failed. Look for `ntfy-relay handler error` in the function logs and see the table below. |
-   | `Error invoking function. status: ...` with another status, or no log entry | OCI Functions refused the call, or could not start or finish the function; see [Oracle's list of errors](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionstroubleshooting_topic-Issues-invoking-functions.htm). |
+   | `Error invoking function. status: 502 message: error receiving function response` | Usually the relay failed. Look for `ntfy-relay handler error` in the function logs and see [the tables below](#log-lines-and-responses). |
+   | `Error invoking function. status: ...` with another message | Usually OCI Functions could not run the function, for example because it could not pull the image or use the subnet, or because the function did not start; see [Oracle's list of errors](https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionstroubleshooting_topic-Issues-invoking-functions.htm). |
 
 3. **Check the subscription** if the direct call works. Its `lifecycle-state` must be `ACTIVE`:
 
@@ -268,7 +268,7 @@ token are never logged. `version` in each line is the release that runs.
 | `unknown TZ; showing times in UTC`, `unknown NTFY_LANGUAGE; showing messages in English` | The value of this configuration key is not valid. |
 | `ntfy-relay handler error` | The message was not published. `error` says why; see the next table and [Failed deliveries](messages.md#failed-deliveries). |
 
-`error` in a `ntfy-relay handler error` line contains one of these:
+`error` in a `ntfy-relay handler error` line usually contains one of these:
 
 | `error` | What to check |
 |---|---|
@@ -277,8 +277,9 @@ token are never logged. `version` in each line is the release that runs.
 | `get the function's identity` | The function runs without a resource principal, for example outside OCI Functions. |
 | `read secret <name>` | `OCI_VAULT_ID`, the secret's name, its `read secret-bundles` statement, and whether the subnet reaches OCI. |
 | `secret <name> is empty` | Store a value in the secret. |
+| `ntfy answered 400` | The topic secret. It must hold only the topic's name, not a URL. |
 | `ntfy answered 401` or `403` | The ntfy token, and whether its user may write to the topic. |
-| `ntfy answered 3xx` | `NTFY_HOST` redirects to another address. Use the name of the ntfy server itself. |
+| `ntfy answered 3xx` | `NTFY_HOST` redirects to another address, or a login proxy is in front of ntfy. Use the name of the ntfy server itself, and let the relay reach it with only the ntfy token. |
 | `the answer does not confirm the message; is NTFY_HOST an ntfy server?` | Something else answers, such as the login page of a proxy. |
 | `gave up retrying` or `stopped retrying` | ntfy was unavailable until the time ran out. The rest of the text is the last failure. A longer [timeout](#timeout) bridges a longer outage. |
 | `no secret with the HCP Terraform key is configured` | Set `HCP_TERRAFORM_NOTIFICATION_SECRET_NAME`. |
