@@ -7,6 +7,7 @@
 //
 // It needs Linux, where the host itself has the address of Docker's default bridge, the images
 // go-function and ntfy-server, and port 443 on that address. CONTRIBUTING.md has the commands.
+// The environment variable VERSION names the version that go-function was built with, if any.
 //
 // The tests do not cover:
 //   - the signature of a request to OCI: the vault here only looks for the function's identity in it;
@@ -18,6 +19,7 @@ package image
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -494,7 +496,7 @@ func TestDelivery(t *testing.T) {
 
 	// OCI Notifications can deliver a message more than once.
 	b.succeeds(body, headers)
-	b.logged("skipped redelivered notification")
+	b.logged("skipped redelivered notification", `"version":"`+cmp.Or(os.Getenv("VERSION"), "dev")+`"`)
 	b.messages(1)
 	if got := b.attempts.Load(); got != 1 {
 		t.Errorf("published %d times", got)

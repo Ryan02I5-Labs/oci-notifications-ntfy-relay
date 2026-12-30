@@ -25,6 +25,9 @@ import (
 	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/relay"
 )
 
+// version is set at build time (go.Dockerfile).
+var version = "dev"
+
 type publisher interface {
 	FromOCI(ctx context.Context, body []byte) error
 	FromHCP(ctx context.Context, body []byte, signatures []string) error
@@ -157,5 +160,5 @@ func newLogger(out io.Writer, level string) *slog.Logger {
 	}
 	// On a GENERIC_X86_ARM application the architecture shows that the function runs on both
 	// (https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsspecifyingcomputearchitectures.htm).
-	return slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: threshold})).With("architecture", runtime.GOARCH)
+	return slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: threshold})).With("version", version, "architecture", runtime.GOARCH)
 }

@@ -87,6 +87,8 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 15
+    env:
+      VERSION: test
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,7 +102,7 @@ jobs:
 
       - name: Build the images
         run: |
-          docker build --file go.Dockerfile --tag go-function .
+          docker build --file go.Dockerfile --build-arg VERSION --tag go-function .
           docker build --file test/image/ntfy.Dockerfile --tag ntfy-server test/image
 
       - name: Test
