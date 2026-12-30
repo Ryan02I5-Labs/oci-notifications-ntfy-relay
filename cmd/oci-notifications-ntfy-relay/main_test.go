@@ -20,6 +20,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
+	"testing/synctest"
 	"time"
 
 	fdk "github.com/fnproject/fdk-go"
@@ -177,6 +179,27 @@ func TestInvocations(t *testing.T) {
 	}
 }
 
+// A request that breaks off must not be published in part or reported as a success.
+func TestUnreadableRequestFailsTheInvocation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fake := &recorder{}
+		var logs, out bytes.Buffer
+		defer func() {
+			if err, _ := recover().(error); !errors.Is(err, http.ErrAbortHandler) {
+				t.Errorf("got the panic %v, want one that closes the connection", err)
+			}
+			if fake.called != "" || out.Len() > 0 {
+				t.Errorf("called %q and answered %q", fake.called, out.String())
+			}
+			if !strings.Contains(logs.String(), "read the request: connection reset") {
+				t.Errorf("got logs %q", logs.String())
+			}
+		}()
+		in := io.MultiReader(strings.NewReader("exam"), iotest.ErrReader(errors.New("connection reset")))
+		handler(func() (publisher, error) { return fake, nil }, newLogger(&logs, ""))(t.Context(), in, &out)
+	})
+}
+
 func TestWrongConfigurationFailsTheInvocation(t *testing.T) {
 	var logs bytes.Buffer
 	log := newLogger(&logs, "")
@@ -192,8 +215,9 @@ func TestWrongConfigurationFailsTheInvocation(t *testing.T) {
 	}
 }
 
-// Each setting must reach the field that it is for. The identity is made up, as newRelay needs no network.
-func TestSettings(t *testing.T) {
+// setIdentity makes up the identity that OCI Functions gives a function. Reading it needs no network.
+func setIdentity(t *testing.T) {
+	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -205,7 +229,11 @@ func TestSettings(t *testing.T) {
 	t.Setenv("OCI_RESOURCE_PRINCIPAL_RPST", encode([]byte(`{"alg":"RS256"}`))+"."+encode([]byte(claims))+".example")
 	t.Setenv("OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM", string(pem.EncodeToMemory(
 		&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})))
+}
 
+// Each setting must reach the field that it is for.
+func TestSettings(t *testing.T) {
+	setIdentity(t)
 	settings := map[string]string{
 		"OCI_VAULT_ID": "example-vault", "NTFY_HOST": " ntfy.example.com ",
 		"NTFY_TOPIC_SECRET_NAME": "topic-name", "NTFY_TOKEN_SECRET_NAME": "token-name",
@@ -223,6 +251,44 @@ func TestSettings(t *testing.T) {
 	text := r.Formatter.FromOCI(event.ParseOCI([]byte(`{"title":"CPU","body":"high","timestamp":"2026-10-29T04:00:00Z"}`)), nil).Text
 	if want := "时间：2026-10-29 13:00:00 JST"; !strings.Contains(text, want) {
 		t.Errorf("got %q, want %q in it", text, want)
+	}
+}
+
+func TestUnknownTimeZoneIsUTC(t *testing.T) {
+	setIdentity(t)
+	var logs bytes.Buffer
+	r, err := newRelay(func(name string) string {
+		switch name {
+		case "TZ":
+			return "Example/Nowhere"
+		case "NTFY_LANGUAGE":
+			return "en"
+		default:
+			return "example"
+		}
+	}, newLogger(&logs, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := r.Formatter.FromOCI(event.ParseOCI([]byte(`{"title":"CPU","body":"high","timestamp":"2026-10-29T13:00:00+09:00"}`)), nil).Text
+	if want := "time: 2026-10-29 04:00:00 UTC"; !strings.Contains(text, want) {
+		t.Errorf("got %q, want %q in it", text, want)
+	}
+	if !strings.Contains(logs.String(), "unknown TZ") || !strings.Contains(logs.String(), "Example/Nowhere") {
+		t.Errorf("got logs %q", logs.String())
+	}
+}
+
+func TestMissingIdentityIsAnError(t *testing.T) {
+	t.Setenv("OCI_RESOURCE_PRINCIPAL_VERSION", "")
+	r, err := newRelay(func(name string) string {
+		if name == "TZ" {
+			return "UTC"
+		}
+		return "example"
+	}, slog.New(slog.DiscardHandler))
+	if r != nil || err == nil || !strings.Contains(err.Error(), "get the function's identity") {
+		t.Errorf("newRelay() = %v, %v, want an error about the identity", r, err)
 	}
 }
 
