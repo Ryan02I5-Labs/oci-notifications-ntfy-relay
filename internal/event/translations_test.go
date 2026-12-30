@@ -59,8 +59,8 @@ func TestTranslationsMatchTheTextsInUse(t *testing.T) {
 }
 
 // textsInUse returns the texts that the package's functions translate. A variable can hold any
-// text that its function assigns to it as a literal; the values of every other expression
-// must be listed.
+// text that its function assigns to it as a literal; other values assigned to it are not
+// checked. The values of every other expression must be listed.
 func textsInUse(t *testing.T, listed map[string][]string) map[string]bool {
 	t.Helper()
 	paths, err := filepath.Glob("*.go")
