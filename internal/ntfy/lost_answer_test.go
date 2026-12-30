@@ -86,6 +86,14 @@ func status(code, retryAfter int) http.HandlerFunc {
 	}
 }
 
+// halfway answers a search with an older message and the error that ntfy sends in place of the rest.
+func halfway(w http.ResponseWriter, request *http.Request) {
+	messages("oci-older")(w, request)
+	_, _ = io.WriteString(w, `{"code":42905,"http":429,"error":"limit reached"}`+"\n")
+}
+
+func page(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "<html>\n</html>\n") }
+
 func disconnect(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
 
 func startOfAnswer(w http.ResponseWriter) {
@@ -128,6 +136,14 @@ func TestPublishLooksForAMessageWhoseAnswerWasLost(t *testing.T) {
 			attempts: []attempt{{answer: disconnect}, {refused: true, answer: status(429, 0)}}, searches: []http.HandlerFunc{status(503, 0)},
 			deadline: invocation, sent: 2, stored: 1, searched: 2,
 		},
+		"a refusal after half a search": {
+			attempts: []attempt{{answer: disconnect}, {refused: true, answer: status(429, 0)}}, searches: []http.HandlerFunc{halfway},
+			deadline: invocation, sent: 2, stored: 1, searched: 2,
+		},
+		"a refusal after a search that got a page": {
+			attempts: []attempt{{answer: disconnect}, {refused: true, answer: status(429, 0)}}, searches: []http.HandlerFunc{page},
+			deadline: invocation, sent: 2, stored: 1, searched: 2,
+		},
 		"a pause beyond the deadline":                 {attempts: []attempt{{answer: status(503, 3600)}}, deadline: invocation, sent: 1, stored: 1, searched: 1},
 		"a pause beyond the deadline, nothing stored": {attempts: []attempt{{refused: true, answer: status(503, 3600)}}, deadline: invocation, sent: 1, searched: 1, fails: true},
 		"a refusal beyond the deadline":               {attempts: []attempt{{refused: true, answer: status(429, 3600)}}, deadline: invocation, sent: 1, fails: true},
@@ -167,6 +183,32 @@ func TestPublishLooksForAMessageWhoseAnswerWasLost(t *testing.T) {
 				})
 			})
 		}
+	}
+}
+
+func TestTheLastAttemptLeavesTimeForASearch(t *testing.T) {
+	for name, test := range map[string]struct {
+		attempts []attempt
+		deadline time.Duration
+	}{
+		"the second attempt": {attempts: []attempt{{refused: true, answer: stuck}, {answer: stuck}}, deadline: 28 * time.Second},
+		"the only attempt":   {attempts: []attempt{{answer: stuck}}, deadline: time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ntfy := &topic{attempts: test.attempts}
+				server := httptest.NewTestServer(t, ntfy)
+				server.EnableHTTP2 = true
+				client := &Client{Host: "ntfy.example.com", Topic: "example-topic", Token: "example-token", Transport: server.Client().Transport}
+				ctx, cancel := context.WithTimeout(t.Context(), test.deadline)
+				defer cancel()
+				err := client.Publish(ctx, message, "oci-1")
+				synctest.Wait()
+				if err != nil || len(ntfy.sent) != len(test.attempts) || len(ntfy.stored) != 1 {
+					t.Errorf("got %v, sent %d and stored %d times", err, len(ntfy.sent), len(ntfy.stored))
+				}
+			})
+		})
 	}
 }
 

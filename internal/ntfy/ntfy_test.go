@@ -344,14 +344,29 @@ func TestPublishTriesOnceWithoutADeadline(t *testing.T) {
 
 func TestPublished(t *testing.T) {
 	const cached = `{"event":"open","sequence_id":"oci-open"}
-not json
 {"event":"message","sequence_id":"oci-1"}
 {"event":"message","sequence_id":"oci-last"}`
-	for id, want := range map[string]bool{"oci-1": true, "oci-last": true, "oci-2": false, "oci-open": false} {
-		s := &server{replies: []http.Response{{StatusCode: 200, Body: io.NopCloser(strings.NewReader(cached))}}}
-		got, err := s.client().Published(t.Context(), id)
-		if err != nil || got != want {
-			t.Errorf("%s: got %v, %v", id, got, err)
+	for _, test := range []struct {
+		id, answer string
+		want       bool
+		err        error
+	}{
+		{id: "oci-1", answer: cached, want: true},
+		{id: "oci-last", answer: cached, want: true},
+		{id: "oci-2", answer: cached},
+		{id: "oci-open", answer: cached},
+		{id: "oci-2"},
+		// A line that is not from ntfy does not hide the messages after it, but a message that is
+		// not found may be missing because of that line.
+		{id: "oci-last", answer: "not json\n" + cached, want: true},
+		{id: "oci-2", answer: "not json\n" + cached, err: errSearch},
+		{id: "oci-2", answer: cached + "\n" + `{"code":42905,"http":429}` + "\n", err: errSearch},
+		{id: "oci-2", answer: cached + "\n" + `{"event":"mess`, err: errSearch},
+	} {
+		s := &server{replies: []http.Response{{StatusCode: 200, Body: io.NopCloser(strings.NewReader(test.answer))}}}
+		got, err := s.client().Published(t.Context(), test.id)
+		if !errors.Is(err, test.err) || got != test.want {
+			t.Errorf("%s in %q: got %v, %v", test.id, test.answer, got, err)
 		}
 		if url := s.calls[0].url; url != "https://ntfy.example.com/example-topic/json?poll=1&since=3h" {
 			t.Errorf("got %s", url)
