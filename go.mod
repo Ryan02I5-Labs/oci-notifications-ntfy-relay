@@ -1,4 +1,4 @@
-module github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay
+module github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/v3
 
 go 1.27.5
 
