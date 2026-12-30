@@ -80,6 +80,16 @@ jobs:
           # (https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#adding-a-description-to-multi-arch-images).
           DOCKER_METADATA_ANNOTATIONS_LEVELS: index
 
+      - name: Check that the release gives image tags
+        # A release tag that is not a semantic version gives none.
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          if [[ -z "$TAGS" ]]; then
+            echo "::error::${GITHUB_REF_NAME} gives no image tags"
+            exit 1
+          fi
+
       - name: Build and push by digest
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
