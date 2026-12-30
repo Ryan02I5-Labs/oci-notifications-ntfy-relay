@@ -213,6 +213,9 @@ func TestWrongConfigurationFailsTheInvocation(t *testing.T) {
 	if want := "missing configuration: OCI_VAULT_ID, NTFY_TOPIC_SECRET_NAME, NTFY_TOKEN_SECRET_NAME"; !strings.Contains(logs.String(), want) {
 		t.Errorf("got logs %q", logs.String())
 	}
+	if want := `"version":"dev"`; !strings.Contains(logs.String(), want) {
+		t.Errorf("got logs %q, want %s in them", logs.String(), want)
+	}
 }
 
 // setIdentity makes up the identity that OCI Functions gives a function. Reading it needs no network.
