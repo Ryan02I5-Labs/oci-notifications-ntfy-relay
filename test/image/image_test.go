@@ -148,6 +148,10 @@ func startWith(t *testing.T, protocol, token string, react func(attempt int) rea
 		if err != nil {
 			t.Errorf("read the function's logs: %v", err)
 		}
+		// The SDK writes this to the same place as its responses, before the relay can prevent it.
+		if !strings.Contains(logs, "logger level set to") {
+			t.Error("the SDK's debug log was not on, so this test proves nothing about it")
+		}
 		for _, secret := range []string{topic, b.token, hcpKey} {
 			if strings.Contains(logs, secret) || strings.Contains(logs, base64.StdEncoding.EncodeToString([]byte(secret))) {
 				t.Errorf("the function logged %s", secret)
