@@ -1,7 +1,7 @@
 version: 2
-# One PR per ecosystem for minor and patch updates: actions released together
+# Minor and patch updates are grouped: actions released together
 # (for example the github/codeql-action init, analyze and upload-sarif
-# sub-actions), the Python dependencies and the Go modules each move as one update
+# sub-actions) and the Go modules each move as one update
 # instead of one PR each. Major updates stay individual PRs ("Any outdated
 # dependencies that do not match a rule are updated in individual pull
 # requests"), so the merge-queue workflow can leave them to a maintainer
@@ -11,6 +11,9 @@ version: 2
 # rebase-strategy is disabled everywhere: GitHub's merge queue tests on the latest main, so
 # behind branches need no rebase
 # (https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference#rebase-strategy--).
+#
+# Dependabot does not support mise (https://github.com/dependabot/dependabot-core/issues/12320);
+# mise.toml says how to update its tools.
 updates:
   - package-ecosystem: github-actions
     directory: /
@@ -22,6 +25,16 @@ updates:
       default-days: 3
     rebase-strategy: disabled
     groups:
+      # Only release.yml uses these, so no check of a pull request runs them, and
+      # dependabot-merge-queue.yml leaves them to a maintainer. An action goes to the first group
+      # that it matches, so this one stays above github-actions.
+      release:
+        patterns:
+          - docker/*
+          - actions/attest
+        update-types:
+          - minor
+          - patch
       github-actions:
         patterns:
           - "*"
@@ -34,26 +47,15 @@ updates:
         update-types:
           - minor
           - patch
-  # requirements.in names the direct dependencies; pip-compile writes the full, hashed
-  # list to requirements.txt, and Dependabot reruns it. "all" adds the indirect ones.
+  # func.py gets only security updates; a limit of 0 turns off the version updates
+  # (https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/configure-security-updates#overriding-the-default-behavior-with-a-configuration-file).
+  # Security updates include the indirect dependencies in requirements.txt by default.
   - package-ecosystem: pip
     directory: /
-    allow:
-      - dependency-type: all
     schedule:
       interval: daily
-      time: "09:00"
-      timezone: Asia/Tokyo
-    cooldown:
-      default-days: 3
+    open-pull-requests-limit: 0
     rebase-strategy: disabled
-    groups:
-      python:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
   # /tools holds the tools that CI runs, apart from the function's own dependencies.
   - package-ecosystem: gomod
     directories:

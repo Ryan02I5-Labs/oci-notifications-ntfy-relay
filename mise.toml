@@ -1,5 +1,9 @@
 # Command-line tools for CI and local checks. mise.lock records the URL and SHA-256 of
 # each release; `mise install` fails when a download does not match.
+#
+# Dependabot does not update these tools. To update one, change its version here and run
+# `mise lock` (https://mise.jdx.dev/cli/lock.html). The version of mise itself is in the workflows
+# that use jdx/mise-action.
 [settings]
 lockfile = true
 locked = true
