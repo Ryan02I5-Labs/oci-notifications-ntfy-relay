@@ -61,24 +61,24 @@ func (f Formatter) alarm(payload object, raw string) Message {
 	meta := f.meta("OCI Alarm",
 		field{"severity", shownSeverity},
 		field{"state", shownState},
-		field{"resource", f.resources(metadata)},
 		field{"metric_streams", metricStreams(metadata)},
 		field{"region", payload.str("region")},
 		field{"time", f.time(payload.str("timestamp"))},
 	)
 
-	var lines []string
+	// A phone may show only the first line, and the title does not say which resource it is.
+	lines := f.details(field{"resource", f.resources(metadata)})
 	switch {
 	case recovered:
 		// An alarm has one body for all its messages, so here it would still describe the
 		// problem as present. The title says what recovered.
-		lines = []string{meta}
+		lines = append(lines, meta)
 	case summary == "":
-		lines = []string{meta, raw}
+		lines = append(lines, meta, raw)
 	case reset:
-		lines = []string{f.t(resetExplanation), summary, meta}
+		lines = append(lines, f.t(resetExplanation), summary, meta)
 	default:
-		lines = []string{summary, meta}
+		lines = append(lines, summary, meta)
 	}
 	lines = append(lines, f.details(field{"alarm_url", click})...)
 
@@ -147,7 +147,12 @@ func resourceName(dimensions object) string {
 }
 
 // metricStreams returns how many metric streams a message stands for when there are several.
+// A split message stands for one, but in most of Oracle's examples it counts all of them
+// (https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-examples.htm).
 func metricStreams(metadata object) string {
+	if strings.HasPrefix(metadata.str("notificationType"), "Split") {
+		return ""
+	}
 	total, _ := metadata["totalMetricsFiring"].(json.Number)
 	if count, err := total.Int64(); err != nil || count < 2 {
 		return ""
