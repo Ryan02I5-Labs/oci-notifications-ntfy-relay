@@ -215,10 +215,12 @@ func (b *bench) startProxy(folder string) {
 	}
 
 	b.proxy = httputil.NewSingleHostReverseProxy(b.ntfy)
-	// The relay always calls OCI Vault on the default port. The container reaches the host through
-	// Docker's bridge, not through the loopback interface, so this listens on all interfaces. It
-	// serves only invented values.
-	listener, err := net.Listen("tcp", ":443")
+	// The relay always calls OCI Vault on the default port. The container reaches the host at the
+	// address of Docker's default bridge
+	// (https://docs.docker.com/reference/cli/docker/container/run/#add-host). Some of GitHub's Arm
+	// runners have a proxy of their own on 127.0.0.2:443, so this does not listen on all addresses.
+	address, _ := b.docker("network", "inspect", "--format", "{{(index .IPAM.Config 0).Gateway}}", "bridge")
+	listener, err := net.Listen("tcp", net.JoinHostPort(address, "443"))
 	if err != nil {
 		b.t.Fatal(err)
 	}
