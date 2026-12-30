@@ -73,6 +73,16 @@ docker build --target test .
 go test ./...
 ```
 
+CI also calls the Go image with a real ntfy server behind it. To run these tests on Linux,
+where they need Docker and
+[permission to listen on port 443](https://docs.kernel.org/networking/ip-sysctl.html):
+
+```bash
+docker build --file go.Dockerfile --tag go-function .
+docker build --file test/image/ntfy.Dockerfile --tag ntfy-server test/image
+go test -tags image -count=1 ./test/image
+```
+
 ## Releases
 
 Releases follow [Semantic Versioning](https://semver.org/) and are tagged
