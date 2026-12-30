@@ -144,6 +144,19 @@ func TestPublishLooksForAMessageWhoseAnswerWasLost(t *testing.T) {
 			attempts: []attempt{{answer: disconnect}, {refused: true, answer: status(429, 0)}}, searches: []http.HandlerFunc{page},
 			deadline: invocation, sent: 2, stored: 1, searched: 2,
 		},
+		"a message that ntfy stores after the search": {
+			attempts: []attempt{{answer: disconnect}, {refused: true, answer: status(429, 3600)}}, searches: []http.HandlerFunc{messages()},
+			deadline: invocation, sent: 2, stored: 1, searched: 2,
+		},
+		"a refused token after a failed search": {
+			attempts: []attempt{{answer: disconnect}, {refused: true, answer: status(401, 0)}}, searches: []http.HandlerFunc{status(503, 0)},
+			deadline: invocation, sent: 2, stored: 1, searched: 2,
+		},
+		"a refused token after a failed search, nothing stored": {
+			attempts: []attempt{{refused: true, answer: disconnect}, {refused: true, answer: status(401, 0)}}, searches: []http.HandlerFunc{status(503, 0)},
+			deadline: invocation, sent: 2, searched: 2, fails: true,
+		},
+		"a refused token":                             {attempts: []attempt{{refused: true, answer: status(401, 0)}}, deadline: invocation, sent: 1, fails: true},
 		"a pause beyond the deadline":                 {attempts: []attempt{{answer: status(503, 3600)}}, deadline: invocation, sent: 1, stored: 1, searched: 1},
 		"a pause beyond the deadline, nothing stored": {attempts: []attempt{{refused: true, answer: status(503, 3600)}}, deadline: invocation, sent: 1, searched: 1, fails: true},
 		"a refusal beyond the deadline":               {attempts: []attempt{{refused: true, answer: status(429, 3600)}}, deadline: invocation, sent: 1, fails: true},
