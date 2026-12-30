@@ -96,6 +96,7 @@ type bench struct {
 	container string
 	client    *http.Client
 	attempts  atomic.Int32 // Requests to publish.
+	down      atomic.Bool  // Every request to ntfy fails, also a search.
 }
 
 // start runs the function behind a proxy that speaks HTTP/2.
@@ -255,6 +256,9 @@ func (b *bench) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if b.react != nil {
 			next = b.react(attempt)
 		}
+	}
+	if b.down.Load() {
+		next = unavailable
 	}
 	switch next {
 	case forward:
@@ -515,9 +519,11 @@ func TestNtfyRecovers(t *testing.T) {
 func TestNtfyStaysDown(t *testing.T) {
 	for source, name := range map[string]string{"direct": "oci-alarm-firing", "gateway": "hcp-run-completed"} {
 		t.Run(source, func(t *testing.T) {
-			b := start(t, token, func(int) reaction { return unavailable })
+			b := start(t, token, nil)
+			b.down.Store(true)
 			body, headers, _ := contractCase(t, name)
 			b.fails(body, headers, "gave up retrying: ntfy answered 503")
+			b.logged("could not check whether ntfy has the message", "ntfy answered 503")
 			b.messages(0)
 		})
 	}
