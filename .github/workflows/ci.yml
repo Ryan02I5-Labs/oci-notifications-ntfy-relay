@@ -69,6 +69,9 @@ jobs:
           [ "${code}" = 52 ]
           grep --quiet 'missing configuration: OCI_VAULT_ID' "${RUNNER_TEMP}/go-function.log"
 
+      - name: Check that the Go image has CA certificates
+        run: docker cp --follow-link go-function:/etc/ssl/certs/ca-certificates.crt - | tar --extract --to-stdout | grep --count 'BEGIN CERTIFICATE'
+
   image:
     # Calls the Go image with a real ntfy server behind it; test/image describes the setup.
     name: Test the Go image with ntfy (${{ matrix.platform }})

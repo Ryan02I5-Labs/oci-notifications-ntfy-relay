@@ -7,6 +7,13 @@
 //
 // It needs Docker with the images go-function and ntfy-server, and has to listen on port 443.
 // CONTRIBUTING.md has the commands.
+//
+// The tests do not cover:
+//   - the signature of a request to OCI: the vault here only looks for the function's identity in it;
+//   - the CA certificates in the image, because SSL_CERT_FILE replaces them; CI only checks that
+//     the file is there;
+//   - a container that is paused between two calls and then resumed;
+//   - API Gateway itself, whose headers the tests set, and the queries to OS Management Hub.
 package image
 
 import (
@@ -32,6 +39,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -64,12 +72,22 @@ type reaction int
 const (
 	forward     reaction = iota
 	unavailable          // Answer 503 without asking ntfy.
-	disconnect           // Let ntfy accept the message, then close the connection without an answer.
+	// disconnect lets ntfy accept the message and then aborts the answer. In HTTP/2 this resets only
+	// the stream of the request; in HTTP/1.1 it closes the connection
+	// (https://pkg.go.dev/net/http#ErrAbortHandler).
+	disconnect
+)
+
+// The protocols between the function and the proxy, as in http.Request.Proto.
+const (
+	http1 = "HTTP/1.1"
+	http2 = "HTTP/2.0"
 )
 
 // bench is a running function with the services that it uses.
 type bench struct {
 	t         *testing.T
+	protocol  string
 	token     string                     // What the vault has as the ntfy token.
 	react     func(attempt int) reaction // Nil means that ntfy works.
 	identity  string                     // The function's resource principal token.
@@ -80,10 +98,16 @@ type bench struct {
 	attempts  atomic.Int32 // Requests to publish.
 }
 
-// start runs the function. All that it uses is new, so a test finds only its own messages.
+// start runs the function behind a proxy that speaks HTTP/2.
 func start(t *testing.T, token string, react func(attempt int) reaction) *bench {
 	t.Helper()
-	b := &bench{t: t, token: token, react: react}
+	return startWith(t, http2, token, react)
+}
+
+// startWith runs the function. All that it uses is new, so a test finds only its own messages.
+func startWith(t *testing.T, protocol, token string, react func(attempt int) reaction) *bench {
+	t.Helper()
+	b := &bench{t: t, protocol: protocol, token: token, react: react}
 	b.startNtfy()
 
 	identity := t.TempDir()
@@ -114,8 +138,8 @@ func start(t *testing.T, token string, react func(attempt int) reaction) *bench 
 		"--env", "NTFY_LANGUAGE=en", "--env", "TZ=UTC",
 	)
 	t.Cleanup(func() {
-		if state, _ := b.docker("inspect", "--format", "running={{.State.Running}} oom={{.State.OOMKilled}}", b.container); state != "running=true oom=false" {
-			t.Errorf("the function did not survive the test: %s", state)
+		if state, errs, _ := docker("inspect", "--format", "running={{.State.Running}} oom={{.State.OOMKilled}}", b.container); state != "running=true oom=false" {
+			t.Errorf("the function did not survive the test: %s %s", state, errs)
 		}
 	})
 
@@ -191,7 +215,9 @@ func (b *bench) startProxy(folder string) {
 	}
 
 	b.proxy = httputil.NewSingleHostReverseProxy(b.ntfy)
-	// The relay always calls OCI Vault on the default port.
+	// The relay always calls OCI Vault on the default port. The container reaches the host through
+	// Docker's bridge, not through the loopback interface, so this listens on all interfaces. It
+	// serves only invented values.
 	listener, err := net.Listen("tcp", ":443")
 	if err != nil {
 		b.t.Fatal(err)
@@ -199,7 +225,7 @@ func (b *bench) startProxy(folder string) {
 	server := httptest.NewUnstartedServer(b)
 	_ = server.Listener.Close()
 	server.Listener = listener
-	server.EnableHTTP2 = true
+	server.EnableHTTP2 = b.protocol == http2
 	server.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{certificate}, PrivateKey: key}}}
 	server.StartTLS()
 	b.t.Cleanup(server.Close)
@@ -214,6 +240,9 @@ func (b *bench) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		b.t.Errorf("unexpected host %s", r.Host)
 		return
+	}
+	if r.Proto != b.protocol {
+		b.t.Errorf("the function used %s", r.Proto)
 	}
 	next := forward
 	if r.Method == http.MethodPost {
@@ -262,34 +291,44 @@ func (b *bench) run(image string, command []string, options ...string) string {
 	arguments = append(append(arguments, image), command...)
 	container, _ := b.docker(arguments...)
 	b.t.Cleanup(func() {
+		// Nothing here may end the cleanup before the container is removed.
 		if b.t.Failed() {
-			out, errs := b.docker("logs", container)
-			b.t.Logf("logs of %s:\n%s\n%s", image, out, errs)
+			out, errs, err := docker("logs", container)
+			b.t.Logf("logs of %s (error: %v):\n%s\n%s", image, err, out, errs)
 		}
-		b.docker("rm", "--force", "--volumes", container)
+		if _, errs, err := docker("rm", "--force", "--volumes", container); err != nil {
+			b.t.Errorf("remove the container of %s: %v\n%s", image, err, errs)
+		}
 	})
 	return container
 }
 
+// docker runs a command that has to succeed.
 func (b *bench) docker(arguments ...string) (stdout, stderr string) {
 	b.t.Helper()
+	stdout, stderr, err := docker(arguments...)
+	if err != nil {
+		b.t.Fatalf("docker %s: %v\n%s", arguments[0], err, stderr)
+	}
+	return stdout, stderr
+}
+
+func docker(arguments ...string) (stdout, stderr string, err error) {
 	// Cleanups call this too, when the context of the test has ended.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	var out, errs bytes.Buffer
 	command := exec.CommandContext(ctx, "docker", arguments...)
 	command.Stdout, command.Stderr = &out, &errs
-	if err := command.Run(); err != nil {
-		b.t.Fatalf("docker %s: %v\n%s", arguments[0], err, errs.String())
-	}
-	return strings.TrimSpace(out.String()), errs.String()
+	err = command.Run()
+	return strings.TrimSpace(out.String()), errs.String(), err
 }
 
 func (b *bench) wait(limit time.Duration, what string, ready func() bool) {
 	b.t.Helper()
 	for end := time.Now().Add(limit); !ready(); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(end) {
-			b.t.Fatalf("%s was not ready after %v", what, limit)
+			b.t.Fatalf("waited %v for %s", limit, what)
 		}
 	}
 }
@@ -337,14 +376,22 @@ func (b *bench) fails(body string, headers http.Header, reason string) {
 	if !errors.Is(err, io.EOF) {
 		b.t.Errorf("got %q, %v; want a closed connection", answer, err)
 	}
-	b.logged(reason)
+	b.logged("ntfy-relay handler error", reason)
 }
 
-func (b *bench) logged(text string) {
+// logged expects one log entry with all of the texts. Docker can have an entry a little later than
+// the test has the response.
+func (b *bench) logged(texts ...string) {
 	b.t.Helper()
-	if _, logs := b.docker("logs", b.container); !strings.Contains(logs, text) {
-		b.t.Errorf("the function did not log %q", text)
-	}
+	b.wait(5*time.Second, fmt.Sprintf("a log entry with %q", texts), func() bool {
+		_, logs := b.docker("logs", b.container)
+		for entry := range strings.Lines(logs) {
+			if !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(entry, text) }) {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // message holds the fields that the relay sets, and the one that it must not cause.
@@ -472,15 +519,19 @@ func TestNtfyStaysDown(t *testing.T) {
 }
 
 func TestAnswerIsLost(t *testing.T) {
-	b := start(t, token, func(attempt int) reaction {
-		if attempt == 1 {
-			return disconnect
-		}
-		return forward
-	})
-	body, headers, want := contractCase(t, "oci-alarm-firing")
-	b.succeeds(body, headers)
-	compare(t, b.messages(1)[0], want)
+	for name, protocol := range map[string]string{"stream reset": http2, "connection closed": http1} {
+		t.Run(name, func(t *testing.T) {
+			b := startWith(t, protocol, token, func(attempt int) reaction {
+				if attempt == 1 {
+					return disconnect
+				}
+				return forward
+			})
+			body, headers, want := contractCase(t, "oci-alarm-firing")
+			b.succeeds(body, headers)
+			compare(t, b.messages(1)[0], want)
+		})
+	}
 }
 
 func TestGateway(t *testing.T) {
