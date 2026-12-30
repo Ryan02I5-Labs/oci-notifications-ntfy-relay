@@ -49,8 +49,6 @@ const (
 	// (Peek in https://github.com/binwiederhier/ntfy/blob/v2.38.4/util/peek.go).
 	maxText  = 4096 - 1
 	ellipsis = "…"
-	// maxRaw is how many characters of an unrecognized payload a message shows.
-	maxRaw = 4000
 )
 
 // Message is one ntfy message.
