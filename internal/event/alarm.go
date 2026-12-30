@@ -61,7 +61,7 @@ func (f Formatter) alarm(payload object, raw string) Message {
 	meta := f.meta("OCI Alarm",
 		field{"severity", shownSeverity},
 		field{"state", shownState},
-		field{"metric_streams", metricStreams(metadata)},
+		field{"metric_streams", metricStreams(payload, metadata)},
 		field{"region", payload.str("region")},
 		field{"time", f.time(payload.str("timestamp"))},
 	)
@@ -148,9 +148,11 @@ func resourceName(dimensions object) string {
 
 // metricStreams returns how many metric streams a message stands for when there are several.
 // A split message stands for one, but in most of Oracle's examples it counts all of them
-// (https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-examples.htm).
-func metricStreams(metadata object) string {
-	if strings.HasPrefix(metadata.str("notificationType"), "Split") {
+// (https://docs.oracle.com/en-us/iaas/Content/Monitoring/alarm-message-examples.htm). They have
+// notificationType next to alarmMetaData, Oracle's parameter reference lists it inside.
+func metricStreams(payload, metadata object) string {
+	kind := cmp.Or(payload.str("notificationType"), metadata.str("notificationType"))
+	if strings.HasPrefix(kind, "Split") {
 		return ""
 	}
 	total, _ := metadata["totalMetricsFiring"].(json.Number)
