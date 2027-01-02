@@ -70,6 +70,11 @@ jobs:
           container="$(docker create go-function)"
           docker cp --follow-link "${container}:/etc/ssl/certs/ca-certificates.crt" - | tar --extract --to-stdout | grep --count 'BEGIN CERTIFICATE'
 
+      - name: List the licenses in the image
+        run: |
+          container="$(docker create go-function)"
+          docker cp "${container}:/licenses" - | tar --list | grep --extended-regexp '/(LICENSE|NOTICE|COPYING|THIRD_PARTY)'
+
       - name: Test
         # The test stands in for HTTPS services, so it needs port 443 without being root
         # (https://docs.kernel.org/networking/ip-sysctl.html).

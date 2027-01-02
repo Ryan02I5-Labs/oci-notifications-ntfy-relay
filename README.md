@@ -231,7 +231,8 @@ go test ./...
 
 ## License
 
-[Universal Permissive License v1.0](LICENSE.txt).
+[Universal Permissive License v1.0](LICENSE.txt). The image has the licenses of Go and of the
+modules that it contains in `/licenses`.
 
 This is an independent project. It is not affiliated with or endorsed by Oracle, HashiCorp
 or ntfy; their names belong to their owners.
