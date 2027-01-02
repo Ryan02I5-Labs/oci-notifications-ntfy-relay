@@ -29,4 +29,6 @@ The secrets are `example-topic`, `example-token` and `example-hcp-key`. The
 test also checks that calls carry the token and that no secret is logged.
 
 Build cases from the fields in the vendor's documentation, with invented values.
+Most cases have only the fields that their rule needs. For each source, at least one case has
+every field of the vendor's example, so that the test also reads a message of the real size.
 Never paste a real notification.

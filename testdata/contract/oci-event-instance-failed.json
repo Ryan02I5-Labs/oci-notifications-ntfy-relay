@@ -1,0 +1,58 @@
+{
+  "why": "An event from a service without a formatter of its own shows its simple additionalDetails. A failed instance is an error. The payload has every field of Oracle's example.",
+  "payload": {
+    "eventType": "com.oraclecloud.computeapi.instancefailed",
+    "cloudEventsVersion": "0.1",
+    "eventTypeVersion": "2.0",
+    "source": "ComputeApi",
+    "eventTime": "2026-10-30T10:00:00.550Z",
+    "contentType": "application/json",
+    "data": {
+      "compartmentId": "ocid1.compartment.oc1..example",
+      "compartmentName": "example",
+      "resourceName": "example-worker",
+      "resourceId": "ocid1.instance.oc1..example",
+      "availabilityDomain": "example:AP-OSAKA-1-AD-1",
+      "additionalDetails": {
+        "startTime": "2026-10-30T09:40:00.766Z",
+        "lastUpdatedTime": "2026-10-30T09:50:00.766Z",
+        "endTime": "N/A",
+        "failureType": "INCORRECT_STATE"
+      }
+    },
+    "eventID": "00000000-0000-4000-8000-000000000002",
+    "extensions": {
+      "compartmentId": "ocid1.compartment.oc1..example"
+    }
+  },
+  "ntfy": [
+    {
+      "call": "GET /example-topic/json",
+      "query": {
+        "poll": "1",
+        "since": "3h"
+      },
+      "reply": {
+        "status": 200,
+        "messages": []
+      }
+    },
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "ERROR · example-worker: computeapi.instancefailed",
+        "message": "source: OCI Event · object: example-worker · event: computeapi.instancefailed · compartment: example · time: 2026-10-30 10:00:00 UTC\nresource_id: ocid1.instance.oc1..example\nendTime: N/A\nfailureType: INCORRECT_STATE\nlastUpdatedTime: 2026-10-30T09:50:00.766Z\nstartTime: 2026-10-30T09:40:00.766Z",
+        "tags": [
+          "rotating_light"
+        ],
+        "priority": 4,
+        "sequence_id": "oci-5b937238a1ab5cbe072c998187387b82d2788b2b"
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}

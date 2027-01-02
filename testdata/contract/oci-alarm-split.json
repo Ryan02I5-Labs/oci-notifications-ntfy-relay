@@ -1,0 +1,74 @@
+{
+  "why": "A split message with every field of Oracle's example. It is about one metric stream, although totalMetricsFiring counts all of them.",
+  "payload": {
+    "dedupeKey": "example-split-key",
+    "title": "High CPU Utilization",
+    "body": "Follow the runbook at https://runbooks.example.com/cpu",
+    "type": "OK_TO_FIRING",
+    "severity": "ERROR",
+    "timestampEpochMillis": 1793354400852,
+    "timestamp": "2026-10-30T10:00:00.852Z",
+    "alarmMetaData": [
+      {
+        "id": "ocid1.alarm.oc1..example",
+        "status": "FIRING",
+        "severity": "ERROR",
+        "namespace": "oci_computeagent",
+        "query": "CpuUtilization[1m].mean() > 90",
+        "totalMetricsFiring": 4,
+        "dimensions": [
+          {
+            "instancePoolId": "Default",
+            "resourceDisplayName": "example-web-1",
+            "faultDomain": "FAULT-DOMAIN-1",
+            "resourceId": "ocid1.instance.oc1..example1",
+            "availabilityDomain": "example:AP-OSAKA-1-AD-1",
+            "imageId": "ocid1.image.oc1..example",
+            "region": "ap-osaka-1",
+            "shape": "VM.Standard.E4.Flex"
+          }
+        ],
+        "alarmUrl": "https://cloud.oracle.com/monitoring/alarms/ocid1.alarm.oc1..example?region=ap-osaka-1",
+        "alarmSummary": "Alarm \"High CPU Utilization\" is in a \"FIRING\" state; because the resources with dimensions listed below meet the trigger rule: \"CpuUtilization[1m].mean() > 90\", with a trigger delay of 1 minute",
+        "metricValues": [
+          {
+            "CpuUtilization[1m].mean()": "92"
+          }
+        ]
+      }
+    ],
+    "notificationType": "Split messages per metric stream",
+    "version": 1.5
+  },
+  "ntfy": [
+    {
+      "call": "GET /example-topic/json",
+      "query": {
+        "poll": "1",
+        "since": "3h"
+      },
+      "reply": {
+        "status": 200,
+        "messages": []
+      }
+    },
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "ERROR · High CPU Utilization",
+        "message": "resource: example-web-1\nFollow the runbook at https://runbooks.example.com/cpu\nsource: OCI Alarm · state: OK_TO_FIRING · time: 2026-10-30 10:00:00 UTC\nalarm_url: https://cloud.oracle.com/monitoring/alarms/ocid1.alarm.oc1..example?region=ap-osaka-1",
+        "tags": [
+          "rotating_light"
+        ],
+        "priority": 4,
+        "click": "https://cloud.oracle.com/monitoring/alarms/ocid1.alarm.oc1..example?region=ap-osaka-1",
+        "sequence_id": "oci-c0b81256765245d61bc2b8418d3b500983b5a0be"
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}

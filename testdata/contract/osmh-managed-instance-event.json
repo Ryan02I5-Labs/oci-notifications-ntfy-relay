@@ -1,0 +1,208 @@
+{
+  "why": "A managed instance's own events have a source other than osmh, so the event type identifies them. The event and the API's answers have the fields that Oracle documents.",
+  "payload": {
+    "eventType": "com.oraclecloud.osmh.installpackagesonmanagedinstance",
+    "cloudEventsVersion": "0.1",
+    "eventTypeVersion": "2.0",
+    "source": "osmhprod-managed-instance",
+    "eventTime": "2026-10-30T10:00:00.550Z",
+    "contentType": "application/json",
+    "data": {
+      "eventName": "InstallPackagesOnManagedInstance",
+      "compartmentId": "ocid1.compartment.oc1..example",
+      "compartmentName": "example",
+      "resourceName": "example-worker",
+      "resourceId": "ocid1.instance.oc1..example",
+      "availabilityDomain": "example:AP-OSAKA-1-AD-1"
+    },
+    "eventID": "00000000-0000-4000-8000-000000000003",
+    "extensions": {
+      "compartmentId": "ocid1.compartment.oc1..example"
+    }
+  },
+  "osmh": [
+    {
+      "call": "GET /managedInstances/ocid1.instance.oc1..example",
+      "reply": {
+        "status": 200,
+        "json": {
+          "id": "ocid1.instance.oc1..example",
+          "displayName": "example-worker",
+          "description": "Example instance",
+          "tenancyId": "ocid1.tenancy.oc1..example",
+          "compartmentId": "ocid1.compartment.oc1..example",
+          "location": "OCI_COMPUTE",
+          "timeLastCheckin": "2026-10-30T09:59:00.000Z",
+          "timeLastBoot": "2026-10-01T00:00:00.000Z",
+          "osName": "Oracle Linux Server",
+          "osVersion": "9.6",
+          "osKernelVersion": "5.15.0-100.example.el9uek.x86_64",
+          "kspliceEffectiveKernelVersion": null,
+          "architecture": "X86_64",
+          "osFamily": "ORACLE_LINUX_9",
+          "status": "NORMAL",
+          "profile": "ocid1.osmhprofile.oc1..example",
+          "profileVersion": "1",
+          "isManagementStation": false,
+          "primaryManagementStationId": null,
+          "secondaryManagementStationId": null,
+          "softwareSources": [
+            {
+              "id": "ocid1.osmhsoftwaresource.oc1..example",
+              "displayName": "example-baseos",
+              "softwareSourceType": "VENDOR"
+            }
+          ],
+          "managedInstanceGroup": {
+            "id": "ocid1.osmhmanagedinstancegroup.oc1..example",
+            "displayName": "example-osmhmanagedinstancegroup"
+          },
+          "lifecycleEnvironment": null,
+          "lifecycleStage": null,
+          "isRebootRequired": true,
+          "installedPackages": 500,
+          "installedWindowsUpdates": null,
+          "updatesAvailable": 3,
+          "securityUpdatesAvailable": 1,
+          "bugUpdatesAvailable": 2,
+          "enhancementUpdatesAvailable": 0,
+          "otherUpdatesAvailable": 0,
+          "scheduledJobCount": 1,
+          "workRequestCount": 0,
+          "timeCreated": "2026-09-01T00:00:00.000Z",
+          "timeUpdated": "2026-10-30T09:59:00.000Z",
+          "notificationTopicId": null,
+          "autonomousSettings": null,
+          "isManagedByAutonomousLinux": false,
+          "agentVersion": "1.0.0",
+          "areSourcesManaged": true,
+          "timeLastSoftwareRefresh": "2026-10-30T09:59:00.000Z"
+        }
+      }
+    },
+    {
+      "call": "GET /managedInstances/ocid1.instance.oc1..example/errata",
+      "query": {
+        "classificationType": "SECURITY",
+        "limit": "2",
+        "sortBy": "name"
+      },
+      "reply": {
+        "status": 200,
+        "json": {
+          "items": [
+            {
+              "name": "ELSA-2026-1000",
+              "advisoryType": "SECURITY",
+              "packages": [
+                {
+                  "displayName": "openssl-3.2.2-6.el9",
+                  "name": "openssl",
+                  "type": "rpm",
+                  "version": "3.2.2-6.el9",
+                  "architecture": "X86_64"
+                }
+              ],
+              "timeIssued": "2026-10-15T00:00:00.000Z",
+              "synopsis": "openssl security update",
+              "relatedCves": [
+                "CVE-2026-0000"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "GET /managedInstances/ocid1.instance.oc1..example/updatablePackages",
+      "query": {
+        "classificationType": "SECURITY",
+        "limit": "3",
+        "sortBy": "displayName"
+      },
+      "reply": {
+        "status": 200,
+        "json": {
+          "items": [
+            {
+              "packageClassification": "UPDATABLE",
+              "displayName": "openssl-3.2.2-6.el9",
+              "name": "openssl",
+              "type": "rpm",
+              "version": "3.2.2-6.el9",
+              "softwareSources": [
+                {
+                  "id": "ocid1.osmhsoftwaresource.oc1..example",
+                  "displayName": "example-baseos",
+                  "softwareSourceType": "VENDOR"
+                }
+              ],
+              "installedVersion": "3.0.7-27.el9",
+              "errata": [
+                "ELSA-2026-1000"
+              ],
+              "relatedCves": [
+                "CVE-2026-0000"
+              ],
+              "architecture": "X86_64",
+              "updateType": "SECURITY"
+            },
+            {
+              "packageClassification": "UPDATABLE",
+              "displayName": "openssl-libs-3.2.2-6.el9",
+              "name": "openssl-libs",
+              "type": "rpm",
+              "version": "3.2.2-6.el9",
+              "softwareSources": [
+                {
+                  "id": "ocid1.osmhsoftwaresource.oc1..example",
+                  "displayName": "example-baseos",
+                  "softwareSourceType": "VENDOR"
+                }
+              ],
+              "installedVersion": "3.0.7-27.el9",
+              "errata": [
+                "ELSA-2026-1000"
+              ],
+              "relatedCves": [
+                "CVE-2026-0000"
+              ],
+              "architecture": "X86_64",
+              "updateType": "SECURITY"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "ntfy": [
+    {
+      "call": "GET /example-topic/json",
+      "query": {
+        "poll": "1",
+        "since": "3h"
+      },
+      "reply": {
+        "status": 200,
+        "messages": []
+      }
+    },
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "INFO · example-worker: installpackagesonmanagedinstance",
+        "message": "updates: 3 total, 1 security, 2 bugfix\nsource: OCI OS Management Hub · object: example-worker · event: installpackagesonmanagedinstance · time: 2026-10-30 10:00:00 UTC · os: Oracle Linux Server 9.6 · reboot_required: yes\nsecurity_errata: ELSA-2026-1000\npackage_examples: openssl, openssl-libs\nnext_hop: review this managed instance in OCI OS Management Hub before scheduling maintenance.",
+        "tags": [
+          "information_source"
+        ],
+        "priority": 3,
+        "sequence_id": "oci-da301c5eb193b4168d3687f9763690c56c6d529a"
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}

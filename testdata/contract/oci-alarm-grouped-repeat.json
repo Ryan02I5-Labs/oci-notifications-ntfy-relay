@@ -1,0 +1,113 @@
+{
+  "why": "A grouped message with every field of Oracle's example. Without a configured body, which is then null, the alarm summary is shown, with up to three resources and the number of metric streams.",
+  "payload": {
+    "dedupeKey": "example-grouped-key",
+    "title": "High CPU Utilization",
+    "body": null,
+    "type": "REPEAT",
+    "severity": "CRITICAL",
+    "timestampEpochMillis": 1793354400852,
+    "timestamp": "2026-10-30T10:00:00.852Z",
+    "alarmMetaData": [
+      {
+        "id": "ocid1.alarm.oc1..example",
+        "status": "FIRING",
+        "severity": "CRITICAL",
+        "namespace": "oci_computeagent",
+        "query": "CpuUtilization[1m].mean() > 90",
+        "totalMetricsFiring": 4,
+        "dimensions": [
+          {
+            "instancePoolId": "Default",
+            "resourceDisplayName": "example-web-1",
+            "faultDomain": "FAULT-DOMAIN-1",
+            "resourceId": "ocid1.instance.oc1..example1",
+            "availabilityDomain": "example:AP-OSAKA-1-AD-1",
+            "imageId": "ocid1.image.oc1..example",
+            "region": "ap-osaka-1",
+            "shape": "VM.Standard.E4.Flex"
+          },
+          {
+            "instancePoolId": "Default",
+            "resourceDisplayName": "example-web-2",
+            "faultDomain": "FAULT-DOMAIN-2",
+            "resourceId": "ocid1.instance.oc1..example2",
+            "availabilityDomain": "example:AP-OSAKA-1-AD-1",
+            "imageId": "ocid1.image.oc1..example",
+            "region": "ap-osaka-1",
+            "shape": "VM.Standard.E4.Flex"
+          },
+          {
+            "instancePoolId": "Default",
+            "resourceDisplayName": "example-web-3",
+            "faultDomain": "FAULT-DOMAIN-3",
+            "resourceId": "ocid1.instance.oc1..example3",
+            "availabilityDomain": "example:AP-OSAKA-1-AD-1",
+            "imageId": "ocid1.image.oc1..example",
+            "region": "ap-osaka-1",
+            "shape": "VM.Standard.E4.Flex"
+          },
+          {
+            "instancePoolId": "Default",
+            "resourceDisplayName": "example-web-4",
+            "faultDomain": "FAULT-DOMAIN-1",
+            "resourceId": "ocid1.instance.oc1..example4",
+            "availabilityDomain": "example:AP-OSAKA-1-AD-1",
+            "imageId": "ocid1.image.oc1..example",
+            "region": "ap-osaka-1",
+            "shape": "VM.Standard.E4.Flex"
+          }
+        ],
+        "alarmUrl": "https://cloud.oracle.com/monitoring/alarms/ocid1.alarm.oc1..example?region=ap-osaka-1",
+        "alarmSummary": "Alarm \"High CPU Utilization\" is in a \"FIRING\" state; because 4 metrics meet the trigger rule: \"CpuUtilization[1m].mean() > 90\", with a trigger delay of 1 minute",
+        "metricValues": [
+          {
+            "CpuUtilization[1m].mean()": "92"
+          },
+          {
+            "CpuUtilization[1m].mean()": "95"
+          },
+          {
+            "CpuUtilization[1m].mean()": "93"
+          },
+          {
+            "CpuUtilization[1m].mean()": "91"
+          }
+        ]
+      }
+    ],
+    "notificationType": "Grouped messages across metric streams",
+    "version": 1.5
+  },
+  "ntfy": [
+    {
+      "call": "GET /example-topic/json",
+      "query": {
+        "poll": "1",
+        "since": "3h"
+      },
+      "reply": {
+        "status": 200,
+        "messages": []
+      }
+    },
+    {
+      "call": "POST /",
+      "json": {
+        "topic": "example-topic",
+        "title": "CRITICAL · High CPU Utilization",
+        "message": "resource: example-web-1, example-web-2, example-web-3, …\nAlarm \"High CPU Utilization\" is in a \"FIRING\" state; because 4 metrics meet the trigger rule: \"CpuUtilization[1m].mean() > 90\", with a trigger delay of 1 minute\nsource: OCI Alarm · state: REPEAT · metric_streams: 4 · time: 2026-10-30 10:00:00 UTC\nalarm_url: https://cloud.oracle.com/monitoring/alarms/ocid1.alarm.oc1..example?region=ap-osaka-1",
+        "tags": [
+          "rotating_light"
+        ],
+        "priority": 5,
+        "click": "https://cloud.oracle.com/monitoring/alarms/ocid1.alarm.oc1..example?region=ap-osaka-1",
+        "sequence_id": "oci-c3d8ae54e12447be71de45a9192489a599170c42"
+      },
+      "reply": {
+        "status": 200
+      }
+    }
+  ],
+  "result": "ok"
+}

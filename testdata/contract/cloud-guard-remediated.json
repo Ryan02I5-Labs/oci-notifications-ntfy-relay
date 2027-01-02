@@ -1,30 +1,40 @@
 {
-  "why": "A remediated problem is a quiet message, whatever its risk level.",
+  "why": "A remediated problem is a quiet message, whatever its risk level. The payload has every field of Oracle's example.",
   "payload": {
     "eventType": "com.oraclecloud.cloudguard.problemremediated",
     "cloudEventsVersion": "0.1",
     "eventTypeVersion": "2.0",
     "source": "CloudGuardResponderEngine",
-    "eventTime": "2026-10-29T04:00:00Z",
+    "eventTime": "2026-10-30T10:00:00.550Z",
     "contentType": "application/json",
     "data": {
+      "compartmentId": "ocid1.compartment.oc1..example",
       "compartmentName": "example",
       "resourceName": "Bucket is public",
-      "resourceId": "example-problem-id",
+      "resourceId": "ocid1.cloudguardproblem.oc1..example",
       "additionalDetails": {
+        "tenantId": "ocid1.tenancy.oc1..example",
         "problemDescription": "Object Storage supports anonymous access.",
-        "riskLevel": "HIGH",
+        "riskLevel": "CRITICAL",
         "problemRecommendation": "Ensure the bucket is not public.",
-        "status": "OPEN",
+        "status": "RESOLVED",
         "problemType": "CONFIG_CHANGE",
+        "sourceIpAddress": "192.0.2.10",
         "resourceName": "example-bucket",
+        "resourceId": "example-namespace/example-bucket",
         "resourceType": "Bucket",
-        "firstDetected": "2026-10-29T03:58:00.000Z",
-        "lastDetected": "2026-10-29T03:58:00.000Z",
-        "region": "ap-osaka-1"
+        "targetId": "ocid1.cloudguardtarget.oc1..example",
+        "labels": "label1, label2",
+        "firstDetected": "2026-10-29T03:58:00.145Z",
+        "lastDetected": "2026-10-29T03:58:00.145Z",
+        "region": "ap-osaka-1",
+        "responderRuleId": "EXAMPLE_RESPONDER_RULE"
       }
     },
-    "eventID": "example-event"
+    "eventID": "00000000-0000-4000-8000-000000000001",
+    "extensions": {
+      "compartmentId": "ocid1.compartment.oc1..example"
+    }
   },
   "ntfy": [
     {
@@ -43,12 +53,12 @@
       "json": {
         "topic": "example-topic",
         "title": "RESOLVED · Bucket is public",
-        "message": "Object Storage supports anonymous access.\nsource: OCI Cloud Guard · risk: HIGH · event: resolved · resource: example-bucket · resource_type: Bucket · region: ap-osaka-1\nrecommendation: Ensure the bucket is not public.\ncompartment: example\nstatus: OPEN\nfirst_detected: 2026-10-29 03:58:00 UTC\nlast_detected: 2026-10-29 03:58:00 UTC\nproblem_id: example-problem-id",
+        "message": "Object Storage supports anonymous access.\nsource: OCI Cloud Guard · risk: CRITICAL · event: resolved · resource: example-bucket · resource_type: Bucket · region: ap-osaka-1\nrecommendation: Ensure the bucket is not public.\ncompartment: example\nstatus: RESOLVED\nfirst_detected: 2026-10-29 03:58:00 UTC\nlast_detected: 2026-10-29 03:58:00 UTC\nproblem_id: ocid1.cloudguardproblem.oc1..example",
         "tags": [
           "white_check_mark"
         ],
         "priority": 2,
-        "sequence_id": "oci-48eb99fb8d8758886cf3368b66fffbdd052e66dd"
+        "sequence_id": "oci-496d367f8e2c19ec281f6da6c785f0c1ae21392e"
       },
       "reply": {
         "status": 200
