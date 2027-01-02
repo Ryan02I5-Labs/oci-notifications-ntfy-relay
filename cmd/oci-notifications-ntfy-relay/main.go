@@ -20,12 +20,12 @@ import (
 	fdk "github.com/fnproject/fdk-go"
 	"github.com/oracle/oci-go-sdk/v65/common/auth"
 
-	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/event"
-	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/ociapi"
-	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/relay"
+	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/v3/internal/event"
+	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/v3/internal/ociapi"
+	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/v3/internal/relay"
 )
 
-// version is set at build time (go.Dockerfile).
+// version is set at build time (Dockerfile).
 var version = "dev"
 
 type publisher interface {

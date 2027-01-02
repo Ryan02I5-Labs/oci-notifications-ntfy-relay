@@ -1,9 +1,9 @@
 name: Release
 
 # Publishing a GitHub Release (tag vX.Y.Z) builds the function image for
-# linux/amd64 and linux/arm64, pushes it to GHCR without a tag, runs the pushed
+# linux/amd64 and linux/arm64, pushes it to GHCR without a tag, tests the pushed
 # digest on a native runner for each architecture, attests its build provenance
-# and only then tags it, so a tagged release has been run on both architectures.
+# and only then tags it, so a tagged release has been tested on both architectures.
 # Follows GitHub's "Publishing Docker images" and "Using artifact
 # attestations" guides.
 
@@ -50,14 +50,12 @@ jobs:
     outputs:
       digest: ${{ steps.push.outputs.digest }}
       tags: ${{ steps.meta.outputs.tags }}
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -98,6 +96,8 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
+          # The function logs this version.
+          build-args: VERSION=${{ steps.meta.outputs.version }}
           # `push-by-digest` pushes the image without a tag
           # (https://docs.docker.com/build/exporters/image-registry/).
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
@@ -107,9 +107,9 @@ jobs:
           sbom: true
 
   verify:
-    # Runs the pushed digest on a native runner per platform, as Oracle asks
-    # image owners to confirm a multi-architecture function on both x86 and
-    # Arm ("Specifying the Compute Architecture on Which to Run Functions").
+    # Runs the image tests of ci.yml against the pushed digest on a native runner per platform, as
+    # Oracle asks image owners to check a multi-architecture function on both x86 and Arm
+    # (https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionsspecifyingcomputearchitectures.htm).
     name: Verify published image (${{ matrix.platform }})
     needs: publish
     strategy:
@@ -121,10 +121,26 @@ jobs:
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
+      contents: read
       packages: read
+    env:
+      VERSION: ${{ needs.publish.outputs.version }}
     steps:
+      - name: Check out release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # A release does not depend on what an earlier run cached
+          # (https://docs.zizmor.sh/audits/#cache-poisoning).
+          cache: false
+
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -132,10 +148,26 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Import the function on its architecture
+      - name: Get the images
         env:
           DIGEST: ${{ needs.publish.outputs.digest }}
-        run: docker run --rm --entrypoint python3.12 "${IMAGE}@${DIGEST}" -c 'import fdk, func'
+        run: |
+          docker pull "${IMAGE}@${DIGEST}"
+          docker tag "${IMAGE}@${DIGEST}" go-function
+          docker build --file test/image/ntfy.Dockerfile --tag ntfy-server test/image
+
+      - name: Check that the image has CA certificates
+        # The test below replaces them with its own.
+        run: |
+          container="$(docker create go-function)"
+          docker cp --follow-link "${container}:/etc/ssl/certs/ca-certificates.crt" - | tar --extract --to-stdout | grep --count 'BEGIN CERTIFICATE'
+
+      - name: Test
+        # The test stands in for HTTPS services, so it needs port 443 without being root
+        # (https://docs.kernel.org/networking/ip-sysctl.html).
+        run: |
+          sudo sysctl --write net.ipv4.ip_unprivileged_port_start=443
+          go test -tags image -count=1 -v ./test/image
 
   attest:
     name: Attest build provenance

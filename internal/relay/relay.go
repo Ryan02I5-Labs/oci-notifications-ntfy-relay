@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/event"
-	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/ntfy"
+	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/v3/internal/event"
+	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/v3/internal/ntfy"
 )
 
 // SignatureHeader carries the HMAC-SHA512 of an HCP Terraform notification

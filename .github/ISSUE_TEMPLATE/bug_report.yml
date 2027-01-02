@@ -14,7 +14,7 @@ body:
     attributes:
       label: Relay version
       description: The image tag that the function runs.
-      placeholder: v2.1.0
+      placeholder: v3.0.0
     validations:
       required: true
   - type: dropdown

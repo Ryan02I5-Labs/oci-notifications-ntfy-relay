@@ -14,7 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/event"
+	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/v3/internal/event"
 )
 
 var message = event.Message{Title: "CRITICAL · 示例", Text: "a < b", Tag: "rotating_light", Priority: 5, Click: "https://example.com/?a=1&b=2"}

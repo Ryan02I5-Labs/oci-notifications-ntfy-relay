@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/event"
-	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/relay"
+	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/v3/internal/event"
+	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/v3/internal/relay"
 )
 
 var errVault = errors.New("the vault is unavailable")

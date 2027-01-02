@@ -47,15 +47,6 @@ updates:
         update-types:
           - minor
           - patch
-  # func.py gets only security updates; a limit of 0 turns off the version updates
-  # (https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/configure-security-updates#overriding-the-default-behavior-with-a-configuration-file).
-  # Security updates include the indirect dependencies in requirements.txt by default.
-  - package-ecosystem: pip
-    directory: /
-    schedule:
-      interval: daily
-    open-pull-requests-limit: 0
-    rebase-strategy: disabled
   # /tools holds the tools that CI runs, apart from the function's own dependencies.
   - package-ecosystem: gomod
     directories:

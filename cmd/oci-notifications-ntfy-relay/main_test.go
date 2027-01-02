@@ -26,8 +26,8 @@ import (
 
 	fdk "github.com/fnproject/fdk-go"
 
-	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/event"
-	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/relay"
+	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/v3/internal/event"
+	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/v3/internal/relay"
 )
 
 // recorder is a publisher that returns err and remembers how it was called.

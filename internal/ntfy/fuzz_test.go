@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/internal/event"
+	"github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/v3/internal/event"
 )
 
 func FuzzPublishCutsTheText(f *testing.F) {
