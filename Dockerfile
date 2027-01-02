@@ -18,7 +18,7 @@ RUN go mod vendor -o /tmp/vendor \
     && mkdir -p /out/licenses/go \
     && cp "$(go env GOROOT)/LICENSE" /out/licenses/go/ \
     && cd /tmp/vendor \
-    && find . -type f \( -name 'LICENSE*' -o -name 'NOTICE*' -o -name 'COPYING*' -o -name 'THIRD_PARTY*' \) -exec cp --parents -t /out/licenses {} +
+    && find . -type f \( -name 'LICENSE*' -o -name 'NOTICE*' -o -name 'COPY*' -o -name 'LEGAL*' -o -name 'THIRD_PARTY*' \) -exec cp --parents -t /out/licenses {} +
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=build /etc/passwd /etc/group /etc/

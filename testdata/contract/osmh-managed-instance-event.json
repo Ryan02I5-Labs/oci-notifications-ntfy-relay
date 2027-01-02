@@ -145,7 +145,8 @@
                 "CVE-2026-0000"
               ],
               "architecture": "X86_64",
-              "updateType": "SECURITY"
+              "updateType": "SECURITY",
+              "advisorySeverity": "IMPORTANT"
             },
             {
               "packageClassification": "UPDATABLE",
@@ -168,7 +169,8 @@
                 "CVE-2026-0000"
               ],
               "architecture": "X86_64",
-              "updateType": "SECURITY"
+              "updateType": "SECURITY",
+              "advisorySeverity": "IMPORTANT"
             }
           ]
         }

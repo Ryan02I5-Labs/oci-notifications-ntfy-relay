@@ -44,7 +44,8 @@ so copy the release image there. Pick a version from the
 [releases](https://github.com/Ryan02I5-Labs/oci-notifications-ntfy-relay/releases);
 release `vX.Y.Z` has the image tags `X.Y.Z` and `X.Y`. `latest` is the most recently
 published release, so it also moves to a new major version; deploy a full version instead.
-A pre-release such as `vX.Y.Z-rc.1` has only its full version as a tag and does not move the others.
+A pre-release such as `vX.Y.Z-rc.1` has only its full version as a tag and does not move
+`X.Y` or `latest`.
 
 ### Verify the release image
 

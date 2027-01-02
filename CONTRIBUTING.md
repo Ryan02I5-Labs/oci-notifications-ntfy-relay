@@ -116,7 +116,7 @@ A breaking change to any of these is a major version. The wording and layout of
 messages and logs are not covered and can change in a minor version.
 
 A release candidate is a GitHub pre-release tagged `vX.Y.Z-rc.N`. The final version is a new
-release with its own tag, because published releases cannot change.
+release with its own tag, because the tag of a published release cannot change.
 
 Merging a dependency update does not publish it. A security update that affects
 the image is released as a patch version soon after it is merged.

@@ -30,5 +30,6 @@ test also checks that calls carry the token and that no secret is logged.
 
 Build cases from the fields in the vendor's documentation, with invented values.
 Most cases have only the fields that their rule needs. For each source, at least one case has
-every field of the vendor's example, so that the test also reads a message of the real size.
+every field of a vendor example (for HCP Terraform, a workspace notification), so that the test
+also reads a message of the real size.
 Never paste a real notification.

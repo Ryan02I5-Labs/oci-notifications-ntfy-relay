@@ -70,10 +70,14 @@ jobs:
           container="$(docker create go-function)"
           docker cp --follow-link "${container}:/etc/ssl/certs/ca-certificates.crt" - | tar --extract --to-stdout | grep --count 'BEGIN CERTIFICATE'
 
-      - name: List the licenses in the image
+      - name: Check that the image has the license of each module
         run: |
           container="$(docker create go-function)"
-          docker cp "${container}:/licenses" - | tar --list | grep --extended-regexp '/(LICENSE|NOTICE|COPYING|THIRD_PARTY)'
+          docker cp "${container}:/licenses" "${RUNNER_TEMP}/licenses"
+          cd "${RUNNER_TEMP}/licenses"
+          ls LICENSE.txt go/LICENSE
+          go -C "${GITHUB_WORKSPACE}" list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}}{{end}}{{end}}' ./cmd/... | sort --unique |
+            while read -r module; do ls "${module}"/LICENSE*; done
 
       - name: Test
         # The test stands in for HTTPS services, so it needs port 443 without being root
